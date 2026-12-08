@@ -118,7 +118,8 @@ test('sighting a place puts it on the chart, once, from afar but not from too fa
 
 test('climbing a tower finds the lands and seas round it and marks the places near', () => {
   let s = sea();
-  const p = first('tower', (q) => q.island >= 26) ?? first('lookout', (q) => q.island >= 26);
+  // A plain climb, no room: a place with a room has a chest at its end and its own test for the lock.
+  const p = first('tower', (q) => q.island >= 26 && !q.puzzle) ?? first('lookout', (q) => q.island >= 26 && !q.puzzle);
   const wants = Object.keys(s.found).length;
   assert.equal(apply(s, 'a', { k: 'site', act: 'climb', id: p.id, at: [p.x + 40, p.z], t: T }).error, 'far');
   s = must(apply(s, 'a', { k: 'site', act: 'climb', id: p.id, at: [p.x, p.z], t: T }));

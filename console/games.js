@@ -69,6 +69,19 @@ export const GAMES = [
       ['Jonas ainda escuta o rádio', 'https://youtube.com/shorts/v-pOqowWFSY'],
     ],
   },
+  {
+    id: 'mar-aberto',
+    block: 4,
+    title: 'MAR ABERTO',
+    url: 'mar-aberto/',
+    cover: 'assets/mar-aberto.jpg',
+    hook: 'Um mar de ilhas para duas pessoas, num veleiro que também voa.',
+    desc: 'Tomem o timão e naveguem pelo vento e pelas tempestades até outras ilhas; desçam, explorem ruínas, grutas e naufrágios, pesquem, comerciem nos portos. Em desenvolvimento: o mar já se navega, sozinho ou a dois.',
+    tags: 'EM DESENVOLVIMENTO',
+    card: 'mar-aberto.card.v1',
+    saved() { return null; },
+    videos: [],
+  },
 ];
 
 export const CHANNEL = [
