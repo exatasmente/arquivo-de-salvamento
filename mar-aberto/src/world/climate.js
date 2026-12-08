@@ -61,6 +61,37 @@ export function farWind(p0, p1, x, z, t, squalls) {
   return [wx, wz];
 }
 
+/**
+ * The current over the open world at (x, z), time t: the vector the water moves along, m/s. The same kind of
+ * field as the wind, made to go round: the trade-wind bands drive it west at the equator and east a third of the
+ * way to the poles, and whole-number waves round the world close those bands into great gyres, with smaller
+ * eddies riding on them. It depends only on the seed (through p0, p1), the place and the time, and never on any
+ * boat: a boat adrift in it is carried at the water's own speed. It is slow — a fraction of a metre a second,
+ * against the wind's several — and it fades out towards the ice, where there is no water to carry anything.
+ * Every term is periodic in x with a whole number of waves round the world, so nothing jumps at the seam.
+ */
+export function farCurrent(p0, p1, x, z, t) {
+  const lat = clamp(z / LAT, -1, 1), a3 = 3 * Math.PI * lat;
+  // The zonal bands, as the wind's: west at the equator, east in the middle latitudes.
+  let u = -0.5 * Math.cos(a3), v = 0;
+  // The gyres: the bands bend round in the east-west direction, so the water turns back on itself in great
+  // loops — north on one side of a loop, south on the other, the turn reversing across the equator. The
+  // sine and cosine are a quarter-wave apart, which is what makes the water go round rather than merely sway.
+  const ph = K(3) * x + p0 + t / 2400;
+  u += 0.22 * Math.sin(ph) * Math.sin(a3);
+  v += 0.22 * Math.cos(ph) * Math.sin(a3);
+  // Smaller eddies, drifting slowly eastward, that roughen the gyres without moving their means.
+  const ed = K(7) * x + t / 900 + p1;
+  u += 0.1 * Math.sin(ed) * Math.cos(z / 900 - t / 1200);
+  v += 0.1 * Math.cos(ed) * Math.sin(z / 900 - t / 1200);
+  // Towards the ice the water stills: nothing is carried into the pack.
+  const ice = 1 - smooth(0.85, 0.97, Math.abs(lat));
+  u *= ice; v *= ice;
+  const sp = Math.hypot(u, v);
+  if (sp > 0.9) { u *= 0.9 / sp; v *= 0.9 / sp; }
+  return [u, v];
+}
+
 /** The weather over the open world at (x, z), time t: the same keys as the home waters' (see island.js weatherAt). */
 export function farWeather(p0, p1, x, z, t, squalls) {
   let storm = 0, near = 0;
