@@ -9,7 +9,7 @@ import {
   WORLD, BLOCK, ICE, wrapX, wrapDx, blockOf, makeIndex, mooringIn, opensOutIn, anchorageIn,
 } from './shape.js';
 import { makeGlobe } from './globe.js';
-import { worldSqualls, farWind, farWeather } from './climate.js';
+import { worldSqualls, farWind, farWeather, farCurrent } from './climate.js';
 
 export { rng, KINDS, SEA_LEVEL, DEEP, SHELF, PLATEAU, shoreOf, riverAt, WORLD, BLOCK, ICE, wrapX, wrapDx, blockOf };
 
@@ -379,4 +379,15 @@ export function windAt(x, z, t) {
   }
   const far = farWind(p0, p1, wrapX(x), z, t, worldSqualls(cur().seed, t));
   return home ? [home[0] * w + far[0] * (1 - w), home[1] * w + far[1] * (1 - w)] : far;
+}
+
+/**
+ * The current at (x, z) at time t (seconds of the sea's clock), as the vector the water moves along [cx, cz], in
+ * metres a second. One field for the whole world, home waters and all: it is already made to go round without a
+ * seam, so there is no home field to blend into it. The same for both people: it depends only on the sea's seed,
+ * the place and the time — never on a boat, its sail or its speed through the water.
+ */
+export function currentAt(x, z, t) {
+  const [p0, p1] = seedPhases();
+  return farCurrent(p0, p1, wrapX(x), z, t);
 }

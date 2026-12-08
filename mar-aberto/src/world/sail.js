@@ -6,7 +6,8 @@
 // angle it makes with the wind the boat feels (the true wind less the boat's own motion), stalls when sheeted too
 // hard and shakes empty when let fly or pointed too high. The pull is mostly sideways close to the wind: the keel
 // turns it into way, at the price of leaning over and slipping a little to leeward. The rudder only bites when
-// water flows past it. Left alone with the wheel where it was put, the boat sails on.
+// water flows past it. Left alone with the wheel where it was put, the boat sails on. The water itself moves too:
+// a current carries the boat over the ground on top of its way through the water, sail or no sail, wind or none.
 //
 // A boat is { x, z, h, u, w, r, heel, rudder, sail, sheet, boom, beta, v }: where it is; its heading (as a look's
 // yaw: 0 points north, to -z); its speed ahead, its slip to starboard, its rate of turn to starboard; how far it
@@ -50,11 +51,14 @@ export function wing(attack) {
 
 /**
  * How the wind meets a boat: { beta (the felt wind's angle off the bow: 0 dead ahead, π from astern), side (+1
- * wind from starboard, -1 from port), speed (felt, m/s) }. `wind` is the vector the air moves along.
+ * wind from starboard, -1 from port), speed (felt, m/s) }. `wind` is the vector the air moves along. A boat's
+ * u and w are its speed through the water, so the wind it feels is over the ground: `current` (the vector the
+ * water moves along, [0, 0] when there is none) is added to its way before the wind is taken off it.
  */
-export function meet(boat, wind) {
+export function meet(boat, wind, current = [0, 0]) {
   const [bx, bz] = bowOf(boat.h), [sx, sz] = starboardOf(boat.h), u = boat.u ?? boat.v ?? 0, w = boat.w ?? 0;
-  const ax = wind[0] - (bx * u + sx * w), az = wind[1] - (bz * u + sz * w), speed = Math.hypot(ax, az);
+  const cur = current ?? [0, 0], ug = u + bx * cur[0] + bz * cur[1], wg = w + sx * cur[0] + sz * cur[1];
+  const ax = wind[0] - (bx * ug + sx * wg), az = wind[1] - (bz * ug + sz * wg), speed = Math.hypot(ax, az);
   if (speed < 1e-6) return { beta: Math.PI, side: 1, speed: 0 };
   const fx = -ax / speed, fz = -az / speed;   // where it comes from
   const beta = Math.acos(clamp(bx * fx + bz * fz, -1, 1));
@@ -89,9 +93,11 @@ const K = {
 /** The hull's drag ahead, for whoever sizes an engine to a ship (ship.js): what holds a hull back at a speed, for its weight. */
 export const resistAt = (u, top, drag = 1) => (K.dragU * u + K.dragU2 * u * u) * drag + K.wall * Math.max(0, u - top * 0.82) ** 2;
 
-function tick(b, hands, wind, dt, make) {
+function tick(b, hands, wind, dt, make, current = [0, 0]) {
+  const cur = current ?? [0, 0];
+  const ox = b.x, oz = b.z;
   b.sail = make.sail ? clamp(hands.sail ?? b.sail ?? 0, 0, 1) : 0;
-  const m = meet(b, wind);
+  const m = meet(b, wind, cur);
   // The wheel: by hand, or by the vane that holds an angle to the wind.
   let wheel = clamp(hands.wheel ?? hands.rudder ?? b.rudder ?? 0, -1, 1);
   if (hands.vane != null && m.speed > 0.5) {
@@ -139,7 +145,10 @@ function tick(b, hands, wind, dt, make) {
   b.heel += (lean - b.heel) * (1 - Math.exp(-dt / K.heelLag));
 
   const [bx, bz] = bowOf(b.h), [sx, sz] = starboardOf(b.h);
-  let vx = bx * b.u + sx * b.w, vz = bz * b.u + sz * b.w;
+  // The boat's way through the water, plus the water's own way: its speed over the ground is the two together.
+  // u and w stay the speed through the water — the hull's drag, the rudder and the sail all answer to that —
+  // while the current carries the boat whether or not it has way on, sail up or wind at all.
+  let vx = bx * b.u + sx * b.w + cur[0], vz = bz * b.u + sz * b.w + cur[1];
   // Shoaling water. Where the keel is about to touch, the boat is turned aside from the shallows, not stopped: what
   // of its way runs up the slope is taken off and the rest carries it along the shore; and the bottom nudges it
   // back towards deeper water, so it never sits stuck.
@@ -159,10 +168,11 @@ function tick(b, hands, wind, dt, make) {
       // The bottom turns the bow too: towards the side the deeper water is on, so the boat ends up running along
       // the shore instead of nosing at it.
       b.r += 0.9 * close * (gx * sx + gz * sz) * dt;
-      // What was taken off is lost as way, a little: touching bottom slows a boat.
+      // What was taken off is lost as way, a little: touching bottom slows a boat. The way taken off is the
+      // way through the water, so the current is taken out before the turn and put back after it.
       const keep = 1 - 0.6 * close * dt;
-      b.u = (vx * bx + vz * bz) * keep; b.w = (vx * sx + vz * sz) * keep;
-      vx = bx * b.u + sx * b.w; vz = bz * b.u + sz * b.w;
+      b.u = ((vx - cur[0]) * bx + (vz - cur[1]) * bz) * keep; b.w = ((vx - cur[0]) * sx + (vz - cur[1]) * sz) * keep;
+      vx = bx * b.u + sx * b.w + cur[0]; vz = bz * b.u + sz * b.w + cur[1];
     }
   }
   const nx = b.x + vx * dt, nz = b.z + vz * dt;
@@ -174,20 +184,26 @@ function tick(b, hands, wind, dt, make) {
   b.boom = boom * -m.side;
   b.beta = m.beta;
   b.attack = attack;
-  b.v = Math.hypot(b.u, b.w);
+  // Speed over the ground, as a log reads it: the way through the water and the current together. A boat
+  // adrift in a current has way over the ground while its u and w — its speed through the water — are nil.
+  b.v = Math.hypot(b.x - ox, b.z - oz) / dt;
 }
 
 /**
  * The next moment of a boat: `dt` seconds later, with those hands on it and that wind (the vector the air moves
- * along, where the boat is). `make` is BOAT or DINGHY. A boat never goes hard aground: where the water shoals to
- * its draft it is turned along the shore and nudged back to deeper water (`touch` says it is touching, `depth` the
- * water it is in).
+ * along, where the boat is). `make` is BOAT or DINGHY. `current` is the vector the water moves along where the
+ * boat is, [0, 0] when there is none: it is added to the boat's way over the ground, whatever the boat does
+ * through the water, so a boat with its sail down and no wind still drifts with it, and a boat under sail makes
+ * its way through the water on top of it. A boat never goes hard aground: where the water shoals to its draft
+ * it is turned along the shore and nudged back to deeper water (`touch` says it is touching, `depth` the water
+ * it is in). `v` is the speed over the ground; u and w stay the speed through the water.
  */
-export function step(boat, hands, wind, dt, make = BOAT) {
+export function step(boat, hands, wind, dt, make = BOAT, current = [0, 0]) {
   const b = { ...moored(boat.x, boat.z, boat.h), ...boat };
   if (boat.u == null && boat.v != null) b.u = boat.v;
+  const cur = current ?? [0, 0];
   const n = Math.max(1, Math.ceil(dt / 0.02));
-  for (let i = 0; i < n; i++) tick(b, hands, wind, dt / n, make);
+  for (let i = 0; i < n; i++) tick(b, hands, wind, dt / n, make, cur);
   return b;
 }
 

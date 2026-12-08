@@ -7,7 +7,7 @@
 import { createAudio, createAudioContext } from './audio/index.js';
 import { createControls } from './controls.js';
 import { openIsland, islandFromLocation, forgetIsland, newIsland } from './net.js';
-import { weatherAt, squallsAt, mooringOf, terrainY, depthAt, SEA_LEVEL, EYE, CELL, LEVEL, SPAWN, MAX_CELLS, MAX_LEVELS, STYLES, useSea, islands, islandsNear, areaAt, areas, continents, globeOf, wrapX, wrapDx, anchorageOf, groundY, nearestIsland, onPier, forward, keyOf, baseLevel, windAt } from './world/island.js';
+import { weatherAt, squallsAt, mooringOf, terrainY, depthAt, SEA_LEVEL, EYE, CELL, LEVEL, SPAWN, MAX_CELLS, MAX_LEVELS, STYLES, useSea, islands, islandsNear, areaAt, areas, continents, globeOf, wrapX, wrapDx, anchorageOf, groundY, nearestIsland, onPier, forward, keyOf, baseLevel, windAt, currentAt } from './world/island.js';
 import { ITEMS, STATIONS, ROOM_COST, HOLD, STASH, CARRY, countIn, has, missing, listed, payment } from './world/craft.js';
 import { NODE_KINDS, nodesNear, nodeById, yieldOf, isBack } from './world/nodes.js';
 import { yardOf, yardAt, canBuild, countOf, restOf, designOf, makeOf, holdOf, berthOf, HAUL, yardFits } from './world/rules.js';
@@ -700,7 +700,7 @@ export async function boot() {
       const hands = handsNow(dt, G.helm);
       for (let left = dt; left > 1e-4;) {
         const s = Math.min(left, 0.05); left -= s;
-        G.boat = sailStep(G.boat, hands, windAt(G.boat.x, G.boat.z, t), s, makeNow(t));
+        G.boat = sailStep(G.boat, hands, windAt(G.boat.x, G.boat.z, t), s, makeNow(t), currentAt(G.boat.x, G.boat.z, t));
         G.boat.x = wrapX(G.boat.x);   // the world goes round: a ship that crosses the seam comes out of the other edge
       }
       const b = G.boat;
@@ -772,7 +772,7 @@ export async function boot() {
     else if (sd.oars === G.seat) {
       const ch = G.inDin && controls.mode === 'walk' ? controls.hands : { rudder: 0, sail: 0, oars: 0 };
       oars = clamp(ch.sail + ch.oars, -1, 1);
-      for (let left = dt; left > 1e-4;) { const s2 = Math.min(left, 0.05); left -= s2; G.din = sailStep(G.din, { oars, wheel: ch.rudder }, windAt(G.din.x, G.din.z, t), s2, DINGHY); G.din.x = wrapX(G.din.x); }
+      for (let left = dt; left > 1e-4;) { const s2 = Math.min(left, 0.05); left -= s2; G.din = sailStep(G.din, { oars, wheel: ch.rudder }, windAt(G.din.x, G.din.z, t), s2, DINGHY, currentAt(G.din.x, G.din.z, t)); G.din.x = wrapX(G.din.x); }
       const b = G.din;
       G.net.dinghy([b.x, b.z, b.h, b.u, 0, b.heel, 0, b.w, b.r, b.rudder, 0.5, 0]);
     } else if (sd.oars && G.dinTgt) {
@@ -929,7 +929,7 @@ export async function boot() {
   function toggleVane() {
     if (!G.helm) { toast('O piloto de vento fica no timão.'); return; }
     if (G.vane != null) { G.vane = null; toast('Piloto desligado.'); return; }
-    const m = meet(G.boat, windAt(G.boat.x, G.boat.z, clock()));
+    const m = meet(G.boat, windAt(G.boat.x, G.boat.z, clock()), currentAt(G.boat.x, G.boat.z, clock()));
     G.vane = Math.max(0.2, m.beta); G.centering = false; toast('Piloto de vento: segura o ângulo de agora. Mexer no timão o desliga.');
   }
   function anchorAction() {
@@ -1088,7 +1088,7 @@ export async function boot() {
     const w = weatherNow(t), wind = windAt(me.pos[0], me.pos[2], t), sp = Math.hypot(wind[0], wind[1]);
     const L = { rain: clamp(w.rain, 0, 1) * 0.55, wind: clamp((sp - 2) / 10, 0, 1) * 0.5, gust: clamp((sp - 7.5) / 7, 0, 1) * 0.38, swell: clamp(((w.swell ?? 1) - 0.8) / 1.8, 0, 1) * 0.5 };
     // The bow's spray (the world's number), the shore's surf, and the sail shaking when it luffs under way.
-    const bt = G.boat, felt = meet(bt, wind).speed;
+    const bt = G.boat, felt = meet(bt, wind, currentAt(bt.x, bt.z, t)).speed;
     L.spray = G.aboard && !G.inDin && boatObj ? clamp(Number(boatObj.spray) || 0, 0, 1) * 0.45 : 0;
     L.surf = clamp(Number(world.surf) || 0, 0, 1) * 0.5;
     L.luff = G.aboard && !G.inDin && G.state?.boat.under && bt.sail > 0.3 && (bt.attack ?? 1) < 0.06 ? Math.min(1, felt / 8) * 0.4 : 0;
@@ -1432,7 +1432,7 @@ export async function boot() {
   /** The helm's model: every instrument of the panel, for the screen's copy and the world's dials. */
   function helmModel(t, dt) {
     const b = G.boat, w = windAt(b.x, b.z, t), D = dialState, now = performance.now() / 1000;
-    const m = meet(b, w), raw = m.beta * m.side;   // where the felt wind comes from, off the bow (right is positive)
+    const m = meet(b, w, currentAt(b.x, b.z, t)), raw = m.beta * m.side;   // where the felt wind comes from, off the bow (right is positive)
     if (D.rel === null) { D.rel = raw; D.kn = Math.abs(b.v ?? 0) * KNOT; }
     D.rel += angleDiff(raw, D.rel) * (1 - Math.exp(-dt * 2.5));
     D.kn += (Math.abs(b.v ?? 0) * KNOT - D.kn) * (1 - Math.exp(-dt * 2));

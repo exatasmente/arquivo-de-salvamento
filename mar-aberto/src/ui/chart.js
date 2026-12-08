@@ -11,7 +11,7 @@
 // c: { ui(), state(), spec() → { ship, me, peer, t, cargoAt, aboard }, weather(), travel: { why(id), go(id) }, sound(n, g), say(t), icons }
 
 import { C, font, rr, text, fit, wrap, button, keycap, typeScale } from './paint.js';
-import { islands, areas, areaAt, continents, wrapDx, wrapX, WORLD, ICE, shoreOf, windAt, weatherAt, allSquallsAt, globeOf } from '../world/island.js';
+import { islands, areas, areaAt, continents, wrapDx, wrapX, WORLD, ICE, shoreOf, windAt, weatherAt, allSquallsAt, globeOf, currentAt } from '../world/island.js';
 import { portIds, portOf, pierHead } from '../world/trade.js';
 import { lookRadius } from '../world/explore.js';
 
@@ -167,7 +167,9 @@ function arrow(g, X, Y, dx, dz, len, col, w) {
   g.strokeStyle = col; g.lineWidth = w; g.lineCap = 'round'; g.beginPath(); g.moveTo(X - ux * len * 0.5, Y - uz * len * 0.5); g.lineTo(ex - ux * len * 0.5, ey - uz * len * 0.5); g.stroke();
   g.beginPath(); g.moveTo(ex - ux * len * 0.5, ey - uz * len * 0.5); g.lineTo(ex - ux * len * 0.5 - ux * 6 - uz * 4, ey - uz * len * 0.5 - uz * 6 + ux * 4); g.moveTo(ex - ux * len * 0.5, ey - uz * len * 0.5); g.lineTo(ex - ux * len * 0.5 - ux * 6 + uz * 4, ey - uz * len * 0.5 - uz * 6 - ux * 4); g.stroke(); g.lineCap = 'butt';
 }
-/** The weather on the sheet: squalls as grey rain, fog stippled, the wind as arrows (red when it is hard). */
+/** The weather on the sheet: squalls as grey rain, fog stippled, the wind as arrows (red when it is hard), and
+ *  the current as its own arrows, in teal on a grid offset half a step from the wind's, so the two are never
+ *  mistaken for each other: the wind's arrows say where the air goes, the current's where the water goes. */
 function weatherLayer(g, a, v, ox, oy, t) {
   const to = project(v.cx, v.cz, v.s, ox, oy);
   try {
@@ -188,6 +190,15 @@ function weatherLayer(g, a, v, ox, oy, t) {
     const sp = Math.hypot(w[0], w[1]);
     arrow(g, X, Y, w[0], w[1], 12 + Math.min(14, sp), sp > 10 ? 'rgba(179, 38, 30, 0.8)' : 'rgba(69, 76, 112, 0.42)', sp > 10 ? 2.4 : 1.5);
     if ((wd?.fog ?? 0) > 0.45) { g.fillStyle = 'rgba(120, 120, 130, 0.35)'; for (let i = 0; i < 9; i++) g.fillRect(X - 20 + ((i * 37) % 40), Y - 16 + ((i * 53) % 32), 2.5, 2.5); }
+  }
+  // The current, on its own grid between the wind's arrows: teal, and longer the faster the water runs.
+  for (let X = a.x + gx; X < a.x + a.w; X += gx) for (let Y = a.y + gy; Y < a.y + a.h; Y += gy) {
+    const wx = v.cx + (X - ox) / v.s, wz = v.cz + (Y - oy) / v.s;
+    if (Math.abs(wz) > ICE_FROM) continue;
+    let c = null; try { c = currentAt(wrapX(wx), wz, t); } catch { continue; }
+    const sp = Math.hypot(c[0], c[1]);
+    if (sp < 0.05) continue;
+    arrow(g, X, Y, c[0], c[1], 10 + sp * 22, 'rgba(18, 110, 130, 0.72)', 2);
   }
 }
 
@@ -576,11 +587,11 @@ export function createChart(c) {
 
     // the legend and the weather, under the sheet
     const ly = area.y + area.h + 6 + (upright ? 14 : 16);
-    const items = [['#2a5ab0', 'você', 'dot'], ['#d07a20', 'a outra pessoa', 'dot'], ['#7a2a20', 'o barco', 'ship'], [C.accent, 'porto', 'port']];
+    const items = [['#2a5ab0', 'você', 'dot'], ['#d07a20', 'a outra pessoa', 'dot'], ['#7a2a20', 'o barco', 'ship'], [C.accent, 'porto', 'port'], ['rgba(69, 76, 112, 0.8)', 'vento', 'arrow'], ['#126e82', 'corrente', 'arrow']];
     let lx = r.x; g.font = font(t.small);
     for (const [col, l, kind] of items) {
       if (lx + g.measureText(l).width + 34 > r.x + r.w) break;
-      if (kind === 'ship') shipMark(g, lx + 8, ly, 0, 0.55); else if (kind === 'port') portMark(g, lx + 8, ly, false, 6); else { g.fillStyle = col; g.beginPath(); g.arc(lx + 8, ly, 6, 0, TAU); g.fill(); }
+      if (kind === 'ship') shipMark(g, lx + 8, ly, 0, 0.55); else if (kind === 'port') portMark(g, lx + 8, ly, false, 6); else if (kind === 'arrow') { g.strokeStyle = col; g.lineWidth = 2; g.lineCap = 'round'; g.beginPath(); g.moveTo(lx, ly); g.lineTo(lx + 12, ly); g.moveTo(lx + 12, ly); g.lineTo(lx + 8, ly - 3); g.moveTo(lx + 12, ly); g.lineTo(lx + 8, ly + 3); g.stroke(); g.lineCap = 'butt'; } else { g.fillStyle = col; g.beginPath(); g.arc(lx + 8, ly, 6, 0, TAU); g.fill(); }
       text(g, l, lx + 20, ly, { size: t.small, color: C.ink2 }); g.font = font(t.small); lx += g.measureText(l).width + 38;
     }
     if (wx) text(g, wx, upright ? r.x : r.x + r.w, upright ? ly + 24 : ly, { size: t.small, bold: true, align: upright ? 'left' : 'right', max: upright ? r.w : Math.max(120, r.x + r.w - lx - 10) });
