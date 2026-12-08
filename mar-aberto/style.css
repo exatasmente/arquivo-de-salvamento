@@ -1,0 +1,7 @@
+/* The page is the game's canvas: every screen, button and word is drawn in it (src/ui/overlay.js). The safe area's
+   insets are read from here by the screens, so nothing is drawn under a notch or a home bar. */
+:root { --sat: env(safe-area-inset-top, 0px); --sar: env(safe-area-inset-right, 0px); --sab: env(safe-area-inset-bottom, 0px); --sal: env(safe-area-inset-left, 0px); }
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body { margin: 0; height: 100%; background: #0b0d14; overflow: hidden; overscroll-behavior: none; user-select: none; -webkit-user-select: none; touch-action: none; }
+#app { position: fixed; inset: 0; }
+#c { display: block; width: 100%; height: 100%; touch-action: none; outline: none; }

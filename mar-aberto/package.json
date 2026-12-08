@@ -1,0 +1,14 @@
+{
+  "name": "mar-aberto",
+  "private": true,
+  "type": "module",
+  "description": "Mar Aberto: static site with no build step. The island's server (server/) and the tests need only Node.",
+  "scripts": {
+    "test": "node --test",
+    "serve": "node server/server.mjs",
+    "check": "node tools/play-check.mjs"
+  },
+  "devDependencies": {
+    "playwright-core": "^1.65.0"
+  }
+}

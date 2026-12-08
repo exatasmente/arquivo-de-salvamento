@@ -1,0 +1,21 @@
+{
+  "engine": 1,
+  "files": {
+    "body-build.js": "06912b2af1cdb805",
+    "body-core.js": "00f8b985e7710a6f",
+    "body-legged.js": "9364c841eb356cd8",
+    "body-rig.js": "4bb69dbb85827f7b",
+    "body-run.js": "07d0e6a56b64b796",
+    "components.js": "45a6790003f7882d",
+    "entities.js": "d9c51a2ec9950bdf",
+    "input.js": "70de963ff3e65635",
+    "layout.js": "1a25b4563c6c1147",
+    "library.js": "762ac388e87d0e79",
+    "looks.js": "069473f1165c646f",
+    "moderno.js": "b732ea42f71fcadd",
+    "render.js": "39b50ccfa1174ce3",
+    "rng.js": "5626c750b3ce5e97",
+    "save.js": "a22db4159f6b0c48",
+    "sound.js": "894474247cb1e358"
+  }
+}

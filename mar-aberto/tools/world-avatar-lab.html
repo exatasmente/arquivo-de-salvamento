@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Mar Aberto: laboratório das pessoas</title>
+<link rel="icon" href="data:,">
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; font-family: system-ui, sans-serif; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+  #hud { position: fixed; left: 8px; top: 8px; color: #fff; font: 12px/1.45 system-ui, sans-serif; background: #0009; padding: 6px 9px; border-radius: 6px; white-space: pre; pointer-events: none; }
+  #bar { position: fixed; right: 8px; top: 8px; display: flex; flex-wrap: wrap; gap: 5px; justify-content: flex-end; max-width: 60vw; }
+  #bar button { font: 12px system-ui, sans-serif; padding: 5px 8px; border-radius: 6px; border: 0; background: #fffd; cursor: pointer; }
+  #bar button.on { background: #ffd66a; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="hud"></div>
+<div id="bar"></div>
+<script type="module">
+// The people's lab: the two players, the townsfolk and the pack, alone on a strip of sand by the sea, in the world's
+// look (the kit's toon light, its ink, the sun's shadow). Pick an action, a camera, a crowd; drag to orbit.
+//   ?q=celular  the phone's quality   ?hold=1  no loop: a tool drives it through window.__lab
+import * as T from '../vendor/three/three.module.js';
+import { createKit } from '../src/isle/kit.js';
+
+const qs = new URLSearchParams(location.search);
+const phone = qs.get('q') === 'celular', HOLD = qs.get('hold') === '1';
+const { createAvatar } = await import('../src/isle/avatar.js');
+const { createFolk } = await import('../src/isle/folk.js');
+
+const canvas = document.getElementById('c');
+const renderer = new T.WebGLRenderer({ canvas, antialias: !phone, preserveDrawingBuffer: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(devicePixelRatio, phone ? 1.25 : 1.5));
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = T.PCFShadowMap;
+renderer.info.autoReset = false;
+const scene = new T.Scene();
+scene.background = new T.Color('#bfe8ff');
+scene.fog = new T.Fog('#c9f0ff', 220, 3300);
+const camera = new T.PerspectiveCamera(50, 1, 0.1, 5000);
+const kit = createKit(T);
+kit.U.uToon.value = 1; kit.U.uFlat.value = 0; kit.U.uEra.value = 1; kit.setInk(true);
+const hemi = new T.HemisphereLight('#fff4e0', '#7a8aa8', 1.4);
+const sun = new T.DirectionalLight('#fff0d8', 2.6);
+sun.position.set(-30, 50, 20); sun.castShadow = true; sun.shadow.mapSize.set(phone ? 1024 : 2048, phone ? 1024 : 2048);
+Object.assign(sun.shadow.camera, { left: -30, right: 30, top: 30, bottom: -30, near: 1, far: 160 });
+scene.add(hemi, sun, sun.target);
+// the strip of sand, the sea beyond it, a deck to stand on
+const sand = new T.Mesh(new T.PlaneGeometry(120, 60).rotateX(-Math.PI / 2), kit.mat('#ecd9a8')); sand.receiveShadow = true; sand.position.z = -10; scene.add(sand);
+const sea = new T.Mesh(new T.PlaneGeometry(8000, 8000).rotateX(-Math.PI / 2), kit.mat('#3f9fc0')); sea.position.set(0, -0.05, -4030); scene.add(sea);
+const water = new T.Mesh(new T.PlaneGeometry(60, 30).rotateX(-Math.PI / 2), kit.mat('#4fb2cc', { opacity: 0.85 })); water.position.set(30, 0.0, 34); scene.add(water);
+
+const W = { t: 0, folk: null, people: [], avatars: [], action: 'idle', cam: 'orbit', orbit: { yaw: 0.6, pitch: 0.18, dist: 7, target: new T.Vector3(0, 0.9, 0) } };
+window.__lab = W; W.T = T; W.kit = kit; W.scene = scene; W.camera = camera; W.renderer = renderer;
+
+// ---- the two players --------------------------------------------------------------------------------------------
+W.makePlayers = (tones = [0, 3]) => {
+  for (const a of W.avatars) { scene.remove(a.root); a.dispose(); }
+  W.avatars = [0, 1].map((i) => { const a = createAvatar(kit, { avatar: i, tone: tones[i] }); scene.add(a.root); return a; });
+  W.avatars[0].set({ pos: [-0.8, 0, 0], yaw: 0, pitch: 0 }); W.avatars[1].set({ pos: [0.8, 0, 0], yaw: 0, pitch: 0 });
+  for (const a of W.avatars) a.snap(W.t);
+};
+// ---- the townsfolk: n people, in a ring or a grid, with the acts of the towns -------------------------------------
+const ACTS = ['stand', 'walk', 'sweep', 'chat', 'haul', 'hammer', 'sell', 'wipe', 'fish', 'mend', 'read', 'watch', 'sit', 'wave', 'carry', 'play'];
+W.makeFolk = (n = 48, layout = 'crowd') => {
+  if (!W.folk) { W.folk = createFolk(kit, { quality: phone ? 'celular' : 'alta', max: Math.max(48, n) }); scene.add(W.folk.group); }
+  const rnd = (i, k) => { const s = Math.sin(i * 127.1 + k * 311.7) * 43758.5453; return s - Math.floor(s); };
+  W.people = Array.from({ length: n }, (_, i) => {
+    const act = ACTS[i % ACTS.length], walking = act === 'walk' || act === 'carry' || act === 'play';
+    return { key: `f${i}`, i, act, walking, ring: 4 + (i % 4) * 2.2, a0: rnd(i, 1) * Math.PI * 2, gx: (i % 8) * 1.6 - 5.6, gz: -Math.floor(i / 8) * 1.8 - 3,
+      height: 1.55 + rnd(i, 2) * 0.3, girth: 0.9 + rnd(i, 3) * 0.25, body: rnd(i, 4) < 0.5 ? 0 : 1, dress: rnd(i, 5) < 0.15, apron: act === 'sell' || act === 'wipe',
+      coat: rnd(i, 6), legs: rnd(i, 7), skin: rnd(i, 8), hair: rnd(i, 9), hat: rnd(i, 10), child: act === 'play', carry: act === 'carry', layout };
+  });
+};
+function folkList(t) {
+  return W.people.map((p) => {
+    if (p.layout === 'grid') return { key: p.key, x: p.gx, y: 0, z: p.gz, yaw: 0, moving: false, act: p.act === 'walk' || p.act === 'carry' || p.act === 'play' ? 'stand' : p.act, ...p, moving: false };
+    const sp = p.act === 'play' ? 2.6 : 1.2, w = p.walking ? sp / p.ring : 0, a = p.a0 + t * w;
+    const x = Math.cos(a) * p.ring, z = Math.sin(a) * p.ring - 8;
+    const yaw = p.walking ? Math.atan2(Math.sin(a), -Math.cos(a)) + Math.PI : p.a0;
+    return { ...p, x: p.walking ? x : (p.i % 8) * 1.7 - 6, z: p.walking ? z : -16 - Math.floor(p.i / 8) * 1.7, y: 0, yaw, moving: p.walking, speed: sp };
+  });
+}
+
+// ---- the actions a player can be shown doing ------------------------------------------------------------------------
+W.poses = {
+  idle: () => ({}),
+  walk: () => ({ moving: true, speed: 1.4 }),
+  run: () => ({ moving: true, speed: 4.2 }),
+  strafe: () => ({ moving: true, speed: 1.4, strafe: true }),
+  turn: () => ({ turn: true }),
+  jump: () => ({ jump: true }),
+  ladder: () => ({ ladder: true }),
+  swim: () => ({ swimming: true, moving: true, speed: 1.0 }),
+  tread: () => ({ swimming: true }),
+  row: () => ({ rowing: true }),
+  wheel: () => ({ wheel: true, rudderWave: true }),
+  carry: () => ({ carry: true, moving: true, speed: 1.2 }),
+  chop: () => ({ tool: 'axe', working: true }),
+  dig: () => ({ tool: 'shovel', working: true }),
+  hammer: () => ({ tool: 'hammer', working: true }),
+  gather: () => ({ tool: null, working: true }),
+  fish: () => ({ tool: 'rod', working: true }),
+  sit: () => ({ sit: true }),
+  wave: () => ({ waveNow: true }),
+  camera: () => ({ camera: true }),
+  cutlass: () => ({ hold: 'cutlass', strikeLoop: 'swing' }),
+  harpoon: () => ({ hold: 'harpoon', strikeLoop: 'throw' }),
+  block: () => ({ hold: 'cutlass', block: true }),
+  hurt: () => ({ hurtLoop: true }),
+  down: () => ({ downLoop: true }),
+  lantern: () => ({ hold: 'lantern', moving: true, speed: 1.3 }),
+  map: () => ({ hold: 'map' }),
+  flight: () => ({ flightLoop: true }),
+  glide: () => ({ flight: 'glide', throttle: 0.8 }),
+};
+W.setAction = (name) => { W.action = name; W.actT0 = W.t; W.hurtN = 0; for (const a of W.avatars) { a.set(neutral()); a.snap?.(W.t); } };
+const neutral = () => ({ moving: false, speed: undefined, tool: null, working: false, wheel: false, rowing: false, swimming: false, camera: false, holding: false, carry: false, sit: false, ladder: false, air: false, hold: null, block: false, down: false, flight: null, strike: null, look: null });
+// the flight's whole sequence, looped: from the water, up on the balloon, unfolded, a glide with turns, a landing on sand
+W.flightAt = (u) => {
+  // u seconds since the start → { flight, pos, yaw, bank, nose, throttle, speed, vspeed, land }
+  const H = 0.98;   // the harness above the feet, standing
+  if (u < 0.6) return { flight: null, swimming: true, pos: [0, -1.1, 0] };
+  if (u < 2.1) { const k = (u - 0.6) / 1.5; return { flight: 'inflate', pos: [0, -1.1 + H + Math.max(0, k - 0.45) * 3.5, 0], vspeed: k > 0.45 ? 3 : 0 }; }
+  if (u < 8) { const k = u - 2.1; return { flight: 'balloon', pos: [Math.sin(k * 0.5) * 0.6, 0.95 + k * 4.2, -k * 0.6], yaw: 0.2 * Math.sin(k * 0.4), vspeed: 4.2, speed: 0.6 }; }
+  if (u < 9.2) { const k = (u - 8) / 1.2; return { flight: 'unfold', pos: [0, 0.95 + 5.9 * 4.2 + k * 0.6 - k * k * 1.2, -3.5 - k * 3], yaw: 0, speed: 2 + k * 6, vspeed: -k * 2 }; }
+  if (u < 17) { const k = u - 9.2; const bank = 0.45 * Math.sin(k * 0.8); return { flight: 'glide', pos: [Math.sin(k * 0.4) * 20, 25 - k * 1.6, -6.5 - k * 9], yaw: -0.4 * Math.cos(k * 0.4), bank, nose: 0.05 * Math.sin(k), throttle: k < 4 ? 0.9 : 0.2, speed: 9, vspeed: -1.6 }; }
+  if (u < 19.5) { const k = (u - 17) / 2.5; return { flight: 'landing', land: 'ground', pos: [0, Math.max(H, 12.5 * (1 - k * 1.6) + H), -77 - k * 6], yaw: 0, nose: 0.5 * Math.min(1, k * 3), speed: 8 * (1 - k), vspeed: k < 0.6 ? -4 : 0 }; }
+  return { flight: null, pos: [0, 0, -83], speed: 0, moving: false };
+};
+function drive(a, i, t) {
+  const P = W.poses[W.action]?.() ?? {}, u = t - (W.actT0 ?? 0);
+  const base = { pos: [i ? 0.8 : -0.8, 0, 0], yaw: 0, pitch: 0, ...neutral(), ...P };
+  if (P.moving && !P.swimming) {
+    // round a small track, so the turns and the starts show
+    const sp = P.speed ?? 1.4, r = 3, w = sp / r, ang = u * w + (i ? Math.PI : 0);
+    if (P.strafe) base.pos = [Math.sin(u * 0.9) * 2 + (i ? 1 : -1), 0, 0];
+    else { base.pos = [Math.cos(ang) * r, 0, Math.sin(ang) * r - 1]; base.yaw = -ang; }
+    if (P.strafe) base.yaw = 0;
+  }
+  if (P.swimming) { base.pos = [base.pos[0] + (P.moving ? Math.sin(u * 0.3) * 3 : 0), -1.1, base.pos[2] + (P.moving ? -u * 0.3 % 6 : 0)]; }
+  if (P.turn) base.yaw = Math.floor(u / 1.6) % 2 ? Math.PI * 0.75 : 0;
+  if (P.jump) { const c = u % 1.6, k = c < 0.6 ? c / 0.6 : 0; base.air = k > 0 && k < 1; base.pos = [base.pos[0], 4 * 0.9 * k * (1 - k) * 1.3, 0]; }
+  if (P.ladder) base.pos = [base.pos[0], 1 + Math.sin(u * 0.6) * 0.9, 0];
+  if (P.rudderWave) base.rudder = Math.sin(u * 0.7);
+  if (P.waveNow && Math.floor(u / 2.4) !== Math.floor((u - 1 / 60) / 2.4)) a.wave();
+  if (P.strikeLoop) base.strike = Math.floor(u / 1.4) % 2 ? P.strikeLoop : null;
+  if (P.hurtLoop) base.hurt = Math.floor(u / 1.2);
+  if (P.downLoop) { const c = u % 7; base.down = c > 0.5 && c < 5; base.helped = c > 3.5 && c < 5 ? (c - 3.5) / 1.5 : 0; }
+  if (P.flightLoop) Object.assign(base, { swimming: false }, W.flightAt(u % 21), { pos: (() => { const f = W.flightAt(u % 21); return [f.pos[0] + (i ? 2.5 : -2.5), f.pos[1], f.pos[2]]; })() });
+  for (const k of ['turn', 'jump', 'rudderWave', 'waveNow', 'strikeLoop', 'hurtLoop', 'downLoop', 'flightLoop', 'strafe']) delete base[k];
+  a.set(base);
+}
+
+// ---- cameras ------------------------------------------------------------------------------------------------------
+W.cams = {
+  orbit: () => { const o = W.orbit, c = Math.cos(o.pitch); camera.position.set(o.target.x + Math.sin(o.yaw) * c * o.dist, o.target.y + Math.sin(o.pitch) * o.dist, o.target.z + Math.cos(o.yaw) * c * o.dist); camera.lookAt(o.target); },
+  // first person, standing 4 m from the other, eye at 1.6 m
+  eye: () => { const a = W.avatars[1]?.root.position ?? new T.Vector3(); camera.position.set(a.x - 0.6, 1.6, a.z - 4); camera.lookAt(a.x, 1.0, a.z); },
+  // the ship's third-person camera: high, behind, 14 m away
+  ship: () => { camera.position.set(9, 7, 11); camera.lookAt(0, 0.8, 0); },
+  // behind the glider
+  glider: () => { const p = W.avatars[0]?.points?.pack ?? [0, 1, 0], y = W.avatars[0]?.pose?.yaw ?? 0; camera.position.set(p[0] + Math.sin(y) * 7, p[1] + 2.2, p[2] + Math.cos(y) * 7); camera.lookAt(p[0], p[1] + 0.5, p[2]); },
+  far: () => { camera.position.set(40, 6, 60); camera.lookAt(0, 1, -8); },
+};
+W.setCam = (n) => { W.cam = n; };
+
+// ---- the frame ----------------------------------------------------------------------------------------------------
+function resize() { const w = innerWidth, h = innerHeight; renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); kit.setInkWidth((phone ? 1.2 : 1.6) * renderer.getPixelRatio(), h * renderer.getPixelRatio(), camera.fov); }
+addEventListener('resize', resize); resize();
+W.ms = { update: 0, render: 0, n: 0 };
+W.frame = (dt = 1 / 60) => {
+  W.t += dt;
+  const t0 = performance.now();
+  W.avatars.forEach((a, i) => drive(a, i, W.t));
+  (W.cams[W.cam] ?? W.cams.orbit)();
+  for (const a of W.avatars) a.update(W.t, [camera.position.x, camera.position.y, camera.position.z]);
+  if (W.folk) W.folk.draw(W.people.length ? folkList(W.t) : [], W.t, [camera.position.x, camera.position.y, camera.position.z]);
+  const t1 = performance.now();
+  renderer.info.reset();
+  renderer.render(scene, camera);
+  const t2 = performance.now();
+  W.ms.update += t1 - t0; W.ms.render += t2 - t1; W.ms.n++;
+};
+/** n frames at a fixed step, then the cost per frame (the CPU's update and render; the GPU waited for at the end) and the draw counts of the last. */
+W.measure = (n = 120, dt = 1 / 60) => {
+  W.ms = { update: 0, render: 0, n: 0 };
+  const gl = renderer.getContext(), px = new Uint8Array(4);
+  const t0 = performance.now();
+  for (let i = 0; i < n; i++) W.frame(dt);
+  gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+  const all = (performance.now() - t0) / n;
+  return { calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, update: +(W.ms.update / n).toFixed(3), render: +(W.ms.render / n).toFixed(3), frame: +all.toFixed(3), geometries: renderer.info.memory.geometries };
+};
+
+// ---- the controls -------------------------------------------------------------------------------------------------
+const bar = document.getElementById('bar'), hud = document.getElementById('hud');
+for (const n of Object.keys(W.poses)) { const b = document.createElement('button'); b.textContent = n; b.onclick = () => { W.setAction(n); for (const x of bar.children) x.classList.toggle('on', x === b); }; bar.append(b); }
+for (const n of Object.keys(W.cams)) { const b = document.createElement('button'); b.textContent = `câm. ${n}`; b.onclick = () => W.setCam(n); bar.append(b); }
+{ const b = document.createElement('button'); b.textContent = 'povo ±'; b.onclick = () => { if (W.people.length) W.people = []; else W.makeFolk(48); }; bar.append(b); }
+let drag = null;
+canvas.addEventListener('pointerdown', (e) => { drag = [e.clientX, e.clientY]; W.cam = 'orbit'; });
+addEventListener('pointerup', () => { drag = null; });
+addEventListener('pointermove', (e) => { if (!drag) return; W.orbit.yaw -= (e.clientX - drag[0]) * 0.008; W.orbit.pitch = Math.max(-0.4, Math.min(1.4, W.orbit.pitch + (e.clientY - drag[1]) * 0.006)); drag = [e.clientX, e.clientY]; });
+canvas.addEventListener('wheel', (e) => { W.orbit.dist = Math.max(1.5, Math.min(80, W.orbit.dist * (1 + Math.sign(e.deltaY) * 0.1))); });
+
+W.makePlayers();
+W.ready = true;
+let last = performance.now();
+function loop(now) {
+  requestAnimationFrame(loop);
+  const dt = Math.min(0.1, (now - last) / 1000); last = now;
+  W.frame(dt);
+  if (W.ms.n % 20 === 0) hud.textContent = `${W.action}\nchamadas ${renderer.info.render.calls} · triângulos ${renderer.info.render.triangles}\natualizar ${(W.ms.update / W.ms.n).toFixed(2)} ms · desenhar ${(W.ms.render / W.ms.n).toFixed(2)} ms`;
+}
+if (!HOLD) requestAnimationFrame(loop);
+else { bar.style.display = 'none'; hud.style.display = 'none'; }
+</script>
+</body>
+</html>
