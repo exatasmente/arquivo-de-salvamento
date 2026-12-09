@@ -4,7 +4,7 @@
 import { STARTERS, STYLES, MAX_LEVELS, MAX_CELLS, REACH, HOME_YARD, useSea, islands, areas, mooringOf, anchorageOf, baseLevel, buildable, groundY, depthAt, keyOf, cellOf, wrapX, wrapDx } from './island.js';
 import { afloat, DINGHY, BOAT } from './sail.js';
 import { STARTER, PARTS, CELL_COST, FUEL_LASTS, flaw, shipOf, costBetween, withEngine } from './ship.js';
-import { PLAN_BY_ID } from './plans.js';
+import { PLAN_BY_ID, compose } from './plans.js';
 import * as explore from './explore.js';
 import * as fight from './fight.js';
 import * as air from './air.js';
@@ -337,6 +337,13 @@ export function apply(state, seat, op) {
         if (!plan) return no('plan');
         if (!pay(costBetween(d, plan.design))) return no('need');
         s.slip.design = structuredClone(plan.design);
+      } else if (op.compose !== undefined) {
+        // A ship mounted from the yard's book: the choice's parameters are composed here, on the rules' side, so
+        // the slip only ever holds a design compose() itself built — what it has more is paid for, as a plan's.
+        if (!op.compose || typeof op.compose !== 'object' || Array.isArray(op.compose)) return no('op');
+        const design = compose(op.compose);
+        if (!pay(costBetween(d, design))) return no('need');
+        s.slip.design = structuredClone(design);
       } else if (op.add) {
         const k = shipKey(op.add.c);
         if (!k || !CELL_COST[op.add.kind] || op.add.c[1] < 0) return no('cell');

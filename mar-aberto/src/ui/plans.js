@@ -1,11 +1,13 @@
 // The yard's book: the ready ships (PLANS, read as they are: no id is written here) drawn as plans, a side view and a
-// deck plan from their cells, with what each gives and what it costs against what stands on the slip; and the
-// pieces one puts on the ship by hand (the brushes). "Pôr na carreira" sends `{ k: 'ship', plan: id }`.
+// deck plan from their cells, with what each gives and what it costs against what stands on the slip; the pieces one
+// puts on the ship by hand (the brushes); and mounting a ship from the predefined pieces (compose), its parameters
+// as steppers, its drawing live as they change, its cost the same way. "Pôr na carreira" sends `{ k: 'ship', plan }`
+// or `{ k: 'ship', compose }`.
 //
 //   drawYard(g, ui, r, B, c) — r: the book's room, B: the book's state, c: { state, inv, send, sound, say, icons, brush(bi), brushNow() }
 
 import { C, font, rr, text, wrap, button } from './paint.js';
-import { PLANS, PIECE_BY_KIND, piecesOf } from '../world/plans.js';
+import { PLANS, PIECE_BY_KIND, piecesOf, compose } from '../world/plans.js';
 import { shipOf, costBetween, costOf, PARTS } from '../world/ship.js';
 import { ITEMS, payment } from '../world/craft.js';
 import { BRUSHES, YARD_WORDS } from './yard.js';
@@ -76,13 +78,14 @@ function numbers(d) {
 
 export function drawYard(g, ui, r, B, c, T) {
   const t = T, phone = ui.phone, upright = r.upright, st = c.state(), slip = st.slip, inv = c.inv(), free = st.free;
-  // the chips: the plans, the pieces
-  const sets = [{ id: 'plans', label: 'Planos' }, { id: 'parts', label: 'Peças' }];
+  // the chips: the plans, the pieces, the mounting
+  const sets = [{ id: 'plans', label: 'Planos' }, { id: 'parts', label: 'Peças' }, { id: 'build', label: 'Montar' }];
   B.yardSet ??= 'plans';
   let cx = r.x; const chy = r.y + 4;
   for (const s of sets) { g.font = font(t.body, { bold: true }); const w = Math.max(104, g.measureText(s.label).width + 36), ss = ui.hit(`yset:${s.id}`, cx, chy, w, 44, { act: () => { B.yardSet = s.id; } }); button(g, cx, chy, w, 44, s.label, 'plain', { ...ss, selected: B.yardSet === s.id }, { size: t.body }); cx += w + 8; }
   const top = chy + 56;
   if (B.yardSet === 'parts') return drawParts(g, ui, r, top, c, t);
+  if (B.yardSet === 'build') return drawBuild(g, ui, r, top, B, c, t);
 
   // the list of plans (rows: the picture of the ship, its name, its length and speed)
   if (!B.planSel || !PLANS.some((p) => p.id === B.planSel)) B.planSel = PLANS[0]?.id ?? null;
@@ -142,6 +145,105 @@ export function drawYard(g, ui, r, B, c, T) {
   const s = ui.hit('plan:put', dx + pad, ay, dw - pad * 2, ah, { disabled: !can, act: () => {
     const res = c.send({ k: 'ship', plan: plan.id });
     if (res.ok) { c.sound('bloco'); c.say(`${plan.name} na carreira.`); } else c.say(res.error === 'need' ? 'Falta material.' : YARD_WORDS[res.error] ?? 'Não deu.');
+  } });
+  button(g, dx + pad, ay, dw - pad * 2, ah, label, 'primary', s, { size: t.label });
+}
+
+/**
+ * Mounting a ship from the predefined pieces (compose): the parameters as rows with steppers and switches, the
+ * drawing and the numbers of the ship they compose — live, as each press changes them — and what it costs against
+ * what stands on the slip. "Pôr na carreira" sends `{ k: 'ship', compose }`; the rules compose it there.
+ */
+const BUILD_ROWS = [
+  { key: 'length', label: 'Comprimento', min: 4, max: 20, unit: ' células' },
+  { key: 'beam', label: 'Boca', min: 1, max: 4, unit: ' células' },
+  { key: 'decks', label: 'Conveses', min: 1, max: 3 },
+  { key: 'cabin', label: 'Cabine', min: 0, max: (b) => Math.max(0, b.length - 3), unit: ' células' },
+  { key: 'masts', label: 'Mastros', min: 0, max: 4 },
+  { key: 'guns', label: 'Canhões', min: 0, max: 6 },
+  { key: 'engines', label: 'Motores', min: 1, max: 4 },
+];
+const BUILD_TOGGLES = [
+  { key: 'bridge', label: 'Ponte de comando' },
+  { key: 'davit', label: 'Turco do bote' },
+];
+const BUILD_DEFAULT = { length: 8, beam: 2, decks: 1, cabin: 0, bridge: false, masts: 1, guns: 0, engines: 1, davit: false };
+function drawBuild(g, ui, r, top, B, c, t) {
+  const phone = ui.phone, upright = r.upright, st = c.state(), slip = st.slip, inv = c.inv(), free = st.free;
+  // the choice, kept on the book's state so it survives closing the book; clamped to what compose() takes
+  if (!B.build) B.build = { ...BUILD_DEFAULT };
+  for (const row of BUILD_ROWS) { const max = typeof row.max === 'function' ? row.max(B.build) : row.max; B.build[row.key] = Math.max(row.min, Math.min(max, Number.isInteger(B.build[row.key]) ? B.build[row.key] : BUILD_DEFAULT[row.key])); }
+  for (const tog of BUILD_TOGGLES) B.build[tog.key] = Boolean(B.build[tog.key]);
+  const b = B.build;
+  const set = (key, v) => { b[key] = v; if (key === 'length') b.cabin = Math.min(b.cabin, Math.max(0, b.length - 3)); c.sound('bip', 0.15); };
+  const design = compose(b);
+
+  // the parameters, as rows: a stepper for each number, a switch for each yes-or-no
+  const detW = upright ? r.w : Math.min(460, r.w * 0.52), detH = upright ? Math.min(400, r.h - (top - r.y) - 120) : r.h - (top - r.y);
+  const lr = upright ? { x: r.x, y: top, w: r.w - 8, h: r.y + r.h - top - detH - 10 } : { x: r.x, y: top, w: r.w - detW - 24, h: r.y + r.h - top };
+  const rowH = phone ? 56 : 52, rows = BUILD_ROWS.length + BUILD_TOGGLES.length, content = rows * (rowH + 6), off = ui.scroll('build', lr.x, lr.y, lr.w, lr.h, content);
+  g.save(); g.beginPath(); g.rect(lr.x - 4, lr.y - 4, lr.w + 8, lr.h + 8); g.clip();
+  const all = [...BUILD_ROWS.map((row) => ({ ...row, toggle: false })), ...BUILD_TOGGLES.map((tog) => ({ ...tog, toggle: true }))];
+  all.forEach((row, i) => {
+    const y = lr.y + i * (rowH + 6) - off;
+    if (y + rowH < lr.y - 4 || y > lr.y + lr.h + 4) return;
+    const bw = 40, plusX = lr.x + lr.w - bw - 4, minusX = plusX - bw - 4;
+    if (row.toggle) {
+      const s = ui.hit(`build:${row.key}`, lr.x, y, lr.w, rowH, { scroll: 'build', act: () => { set(row.key, !b[row.key]); } });
+      g.fillStyle = s.pressed ? C.paper3 : b[row.key] ? C.paper : s.hover ? '#e3d5b4' : C.paper2; rr(g, lr.x, y, lr.w, rowH, 10); g.fill();
+      g.strokeStyle = b[row.key] ? C.ink : C.lineSoft; g.lineWidth = b[row.key] ? 2.5 : 1; rr(g, lr.x + 1, y + 1, lr.w - 2, rowH - 2, 10); g.stroke();
+      if (s.focus) { g.strokeStyle = C.ink; g.setLineDash([5, 4]); g.lineWidth = 2; rr(g, lr.x - 3, y - 3, lr.w + 6, rowH + 6, 12); g.stroke(); g.setLineDash([]); }
+      text(g, row.label, lr.x + 14, y + rowH * 0.34, { size: t.label, bold: true, max: lr.w - 90 });
+      text(g, b[row.key] ? 'sim' : 'não', lr.x + lr.w - 14, y + rowH / 2, { size: t.label, bold: true, color: b[row.key] ? C.green : C.ink2, align: 'right' });
+    } else {
+      const max = typeof row.max === 'function' ? row.max(b) : row.max;
+      g.fillStyle = C.paper2; rr(g, lr.x, y, lr.w, rowH, 10); g.fill();
+      g.strokeStyle = C.lineSoft; g.lineWidth = 1; rr(g, lr.x + 1, y + 1, lr.w - 2, rowH - 2, 10); g.stroke();
+      text(g, row.label, lr.x + 14, y + rowH * 0.34, { size: t.label, bold: true, max: minusX - lr.x - 100 });
+      text(g, `${b[row.key]}${row.unit ?? ''}`, minusX - 10, y + rowH / 2, { size: t.label, bold: true, align: 'right' });
+      for (const [k, lab, d] of [[0, '−', -1], [1, '+', 1]]) {
+        const bx = k ? plusX : minusX, dis = (d < 0 && b[row.key] <= row.min) || (d > 0 && b[row.key] >= max);
+        const s = ui.hit(`build:${row.key}:${k ? 'plus' : 'minus'}`, bx, y + 6, bw, rowH - 12, { scroll: 'build', disabled: dis, act: () => set(row.key, Math.max(row.min, Math.min(max, b[row.key] + d))) });
+        button(g, bx, y + 6, bw, rowH - 12, lab, 'plain', s, { size: 20, bold: true });
+      }
+    }
+  });
+  g.restore();
+  if (!ui.focus || !String(ui.focus).startsWith('build:')) ui.want('build:length:minus');
+
+  // the ship the parameters compose: the drawing, the numbers, the cost, the one action — as a plan's detail
+  const dx = upright ? r.x : r.x + r.w - detW, dy = upright ? r.y + r.h - detH : top, dw = detW, dh = detH, pad = 14;
+  g.fillStyle = C.paper2; rr(g, dx, dy, dw, dh, 12); g.fill();
+  text(g, 'Navio montado', dx + pad, dy + pad + 12, { size: t.title, bold: true, serif: true, max: dw - pad * 2 });
+  text(g, piecesLine(design), dx + pad, dy + pad + 30, { size: t.small, color: C.ink2, max: dw - pad * 2 });
+  const bpH = upright ? Math.max(90, Math.min(130, dh * 0.3)) : Math.min(210, dh * 0.38);
+  blueprint(g, design, dx + pad, dy + pad + 46, dw - pad * 2, bpH);
+  let y = dy + pad + 46 + bpH + 10;
+  if (!upright) { g.font = font(t.small); const lines = wrap(g, 'Montado das partes que você escolheu: casco, conveses, cabine, ponte, mastros e canhões.', dw - pad * 2, 2); lines.forEach((l, i) => text(g, l, dx + pad, y + 8 + i * (t.small + 5), { size: t.small, color: C.ink2 })); y += lines.length * (t.small + 5) + 8; }
+  const nums = numbers(design), cw = (dw - pad * 2) / 3, nh = upright ? 40 : 44;
+  nums.forEach(([l, v], i) => { const nx = dx + pad + (i % 3) * cw, ny = y + Math.floor(i / 3) * nh; text(g, v, nx, ny + 12, { size: t.label, bold: true, max: cw - 6 }); text(g, l, nx, ny + 30, { size: t.small, color: C.ink2, max: cw - 6 }); });
+  y += 2 * nh + 4;
+  const ah = 50, ay = dy + dh - ah - pad;
+  const on = slip && same(slip.design, design);
+  const cost = slip ? costBetween(slip.design, design) : costOf(design), short = free ? {} : payment(inv, cost).short;
+  const items = Object.entries(cost);
+  if (free) text(g, 'livre', dx + pad, y + 10, { size: t.body, bold: true, color: C.green });
+  else if (!items.length) text(g, on ? 'na carreira' : 'nada a pagar', dx + pad, y + 10, { size: t.body, bold: true, color: C.green });
+  else {
+    const perRow = 3, iw = (dw - pad * 2) / perRow, ih = 30;
+    const room = Math.max(1, Math.floor((ay - 8 - y) / ih)) * perRow;
+    items.sort((a, b) => (short[b[0]] ? 1 : 0) - (short[a[0]] ? 1 : 0));
+    items.slice(0, room).forEach(([k, n], i) => {
+      const ix = dx + pad + (i % perRow) * iw, iy = y + Math.floor(i / perRow) * ih, miss = short[k] ?? 0;
+      c.icons.draw(g, k, ix, iy, 24, { label: nameOf(k) });
+      text(g, `${inv[k] ?? 0}/${n}`, ix + 30, iy + 12, { size: t.small, bold: true, color: miss ? C.red : C.green, max: iw - 34 });
+    });
+  }
+  const can = Boolean(slip) && !on && (free || !Object.keys(short).length);
+  const label = !slip ? 'Carreira vazia' : on ? 'Na carreira' : 'Pôr na carreira';
+  const s = ui.hit('build:put', dx + pad, ay, dw - pad * 2, ah, { disabled: !can, act: () => {
+    const res = c.send({ k: 'ship', compose: { ...b } });
+    if (res.ok) { c.sound('bloco'); c.say('Navio montado na carreira.'); } else c.say(res.error === 'need' ? 'Falta material.' : YARD_WORDS[res.error] ?? 'Não deu.');
   } });
   button(g, dx + pad, ay, dw - pad * 2, ah, label, 'primary', s, { size: t.label });
 }
