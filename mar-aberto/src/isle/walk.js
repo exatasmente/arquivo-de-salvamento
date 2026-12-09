@@ -58,7 +58,7 @@ export function createWalker({ segs = [], boxes = [], circles = [] } = {}) {
   // two ends along: a ramp when they differ), dy?: () => metres (a pan that sinks) }. A wall is { x0, z0, x1, z1, r (half
   // its thickness), yb, yt (bottom, top), on?: () => bool (a door: stops only while shut) }: it stops a body that meets
   // it between those heights, and one steps over it when its top is within a step of the feet.
-  const placeOwners = new Map(), floorGrid = new Map(), wallGrid = new Map();
+  const placeOwners = new Map(), floorGrid = new Map(), wallGrid = new Map(), slowGrid = new Map();
   const cellsOf = (x0, z0, x1, z1, fn) => { for (let i = Math.floor(x0 / G); i <= Math.floor(x1 / G); i++) for (let j = Math.floor(z0 / G); j <= Math.floor(z1 / G); j++) fn(key(i, j)); };
   const floorBox = (f) => { const ex = Math.abs(f.ax) * f.hd + Math.abs(f.az) * f.hw, ez = Math.abs(f.az) * f.hd + Math.abs(f.ax) * f.hw; return [f.cx - ex, f.cz - ez, f.cx + ex, f.cz + ez]; };
   const wallBox = (w) => [Math.min(w.x0, w.x1) - w.r - 0.5, Math.min(w.z0, w.z1) - w.r - 0.5, Math.max(w.x0, w.x1) + w.r + 0.5, Math.max(w.z0, w.z1) + w.r + 0.5];
@@ -77,6 +77,18 @@ export function createWalker({ segs = [], boxes = [], circles = [] } = {}) {
     let best = null;
     for (const f of l) { const h = floorY(f, x, z); if (h === null || (y !== undefined && h > y + PLACE_STEP)) continue; if (best === null || h > best) best = h; }
     return best;
+  }
+  /** The pace on the slowest patch of slow ground under (x, z) — a dungeon's flood, knee-deep water on a floor — for
+   * feet standing on a place's floor there (1 when none): the same wading as open water, on dry-laid ground. */
+  function slowAt(x, z, y) {
+    const l = slowGrid.get(key(Math.floor(x / G), Math.floor(z / G)));
+    if (!l || floorAt(x, z, y) === null) return 1;
+    let k = 1;
+    for (const s of l) {
+      const dx = x - s.cx, dz = z - s.cz, a = dx * s.ax + dz * s.az, b = -dx * s.az + dz * s.ax;
+      if (Math.abs(a) <= s.hd && Math.abs(b) <= s.hw && s.k < k) k = s.k;
+    }
+    return k;
   }
   /** Keeps (x, z) off the places' walls a body at feet height y meets. */
   function pushWalls(x, z, y) {
@@ -219,6 +231,7 @@ export function createWalker({ segs = [], boxes = [], circles = [] } = {}) {
       const deep = depthUnder(x, z);
       if (deep > SWIM) { dx *= SWIM_PACE; dz *= SWIM_PACE; }
       else if (deep > 0) { const k = 1 - 0.6 * Math.min(1, deep / SWIM); dx *= k; dz *= k; }
+      else if (placeOwners.size) { const sk = slowAt(x, z, y); if (sk < 1) { dx *= sk; dz *= sk; } }
     }
     const steps = Math.max(1, Math.ceil(Math.hypot(dx, dz) / 0.15));
     let onP = deck;
@@ -264,17 +277,19 @@ export function createWalker({ segs = [], boxes = [], circles = [] } = {}) {
     /** The walker circles [x, z, r] of something that comes with an island (`owner` names it for removal). */
     addCircles(owner, list) { this.removeCircles(owner); owners.set(owner, list); list.forEach(addCircle); },
     removeCircles(owner) { const l = owners.get(owner); if (l) { l.forEach(removeCircle); owners.delete(owner); } },
-    /** A place's floors and walls (see floorY and pushWalls): `owner` names them for removal. */
-    addPlace(owner, { floors = [], walls = [] } = {}) {
+    /** A place's floors, walls and slow ground (see floorY, pushWalls and slowAt): `owner` names them for removal. */
+    addPlace(owner, { floors = [], walls = [], slows = [] } = {}) {
       this.removePlace(owner);
       for (const f of floors) gridAdd(floorGrid, floorBox(f), f);
       for (const w of walls) gridAdd(wallGrid, wallBox(w), w);
-      placeOwners.set(owner, { floors, walls });
+      for (const s of slows) gridAdd(slowGrid, floorBox(s), s);
+      placeOwners.set(owner, { floors, walls, slows });
     },
     removePlace(owner) {
       const o = placeOwners.get(owner); if (!o) return;
       for (const f of o.floors) gridRemove(floorGrid, floorBox(f), f);
       for (const w of o.walls) gridRemove(wallGrid, wallBox(w), w);
+      for (const s of o.slows ?? []) gridRemove(slowGrid, floorBox(s), s);
       placeOwners.delete(owner);
     },
     /** A place's floor at (x, z) for feet at y (the highest within a step over them; without y the highest), or null. */

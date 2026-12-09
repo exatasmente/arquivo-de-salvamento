@@ -28,7 +28,7 @@ export const SITE_KINDS = {
   ruin: { name: 'ruínas', r: 16, acts: ['open'], puzzle: ['plates', 'levers', 'mirrors', 'weights', 'symbols'], chance: 1, where: 'inland', minR: 80 },
   cave: { name: 'gruta', r: 12, acts: ['open'], puzzle: ['plates', 'weights'], chance: 0.6, where: 'inland', minR: 90 },
   mine: { name: 'mina', r: 14, acts: ['open'], puzzle: ['plates', 'levers', 'weights'], chance: 0.7, where: 'inland', minR: 100, hostile: true },
-  wreck: { name: 'naufrágio', r: 9, acts: ['open'], where: 'wreck', minR: 0 },
+  wreck: { name: 'naufrágio', r: 9, acts: ['open'], puzzle: ['weights', 'levers'], chance: 0.5, where: 'wreck', minR: 0 },
   tower: { name: 'torre de vigia', r: 7, acts: ['climb'], puzzle: ['levers'], chance: 0.4, where: 'high', minR: 40 },
   lookout: { name: 'mirante', r: 5, acts: ['climb'], where: 'high', minR: 40 },
   stones: { name: 'pedras erguidas', r: 11, acts: ['read'], puzzle: ['mirrors', 'symbols'], chance: 0.6, where: 'high', minR: 50 },
@@ -145,7 +145,9 @@ function make(isl, seed) {
   const push = (kind, p, def, hidden) => {
     const here = clamp(tier + (isl.id < HOME_ISLANDS ? 0 : r() < 0.2 ? 1 : r() < 0.12 ? -1 : 0), 0, 3);
     let puzzle = null;
-    if (def.puzzle && here >= 1 && r() < (def.chance ?? 1) * (kind === 'tower' && here < 2 ? 0 : 1)) puzzle = def.puzzle[Math.floor(r() * def.puzzle.length)];
+    // A wreck lying in the shallows holds no puzzle: her hold is dived for as it stands, and a puzzle without its
+    // room would lock her chest for good. An aground wreck may hold one — and then she is a dungeon, her hold.
+    if (def.puzzle && !(kind === 'wreck' && p.shallow) && here >= 1 && r() < (def.chance ?? 1) * (kind === 'tower' && here < 2 ? 0 : 1)) puzzle = def.puzzle[Math.floor(r() * def.puzzle.length)];
     const f = [land.x - p.x, land.z - p.z], l = Math.hypot(f[0], f[1]) || 1;
     const site = {
       id: `s${isl.id}.${out.length}`, island: isl.id, kind, name: nameOf(kind, namer, r), x: round(wrapX(p.x)), z: p.z,
