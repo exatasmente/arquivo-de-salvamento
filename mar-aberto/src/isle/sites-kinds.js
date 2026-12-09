@@ -41,7 +41,7 @@ export function* buildPlace(kit, site, { quality = 'alta' } = {}) {
   yield 'site:kind';
   finishStatic(K);
   return {
-    site, plan, group: K.group, floors: K.floors, walls: K.walls, circles: K.circles, things: K.things, targets: K.targets,
+    site, plan, dungeon: dungeon != null, group: K.group, floors: K.floors, walls: K.walls, slows: K.slows, circles: K.circles, things: K.things, targets: K.targets,
     lights: K.lights, glows: K.glows, sign: rec.sign ?? null, room: rec.room ?? null, top: rec.top ?? null, fy: rec.fy ?? site.y,
     smoke: rec.smoke ?? null, clearR: rec.clearR ?? site.r, farKind: rec.far ?? null, farH: rec.farH ?? 0,
     apply: rec.apply ?? (() => {}),

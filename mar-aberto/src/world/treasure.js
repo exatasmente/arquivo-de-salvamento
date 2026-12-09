@@ -118,6 +118,18 @@ export function lootFor(state, site) {
   return out;
 }
 
+/** What a dungeon chamber's cache holds, from the sea's seed, the place and the chamber: a few coins and, half the time,
+ * one common thing — never a piece of the story or a map. The same for the same sea in the same state. */
+const CACHE_COINS = [[6, 14], [12, 26], [20, 44], [36, 72]];
+const CACHE_ITEMS = ['plank', 'cloth', 'rope', 'stone'];
+export function cacheLootFor(state, site, roomI) {
+  const r = rng(hash(`${state.seed}:cache:${site.id}:${roomI}`));
+  const tier = clamp(site.tier, 0, 3), [lo, hi] = CACHE_COINS[tier];
+  const out = { coins: Math.round((lo + r() * (hi - lo)) / 5) * 5, items: {}, piece: 0, map: null };
+  if (r() < 0.5) { const item = CACHE_ITEMS[Math.floor(r() * CACHE_ITEMS.length)]; out.items[item] = 1; }
+  return out;
+}
+
 /** Writes a find into the journal. */
 function note(s, seat, site, kind, loot, t) {
   (s.finds ??= []).push({ t: Math.round((t ?? 0) * 10) / 10, seat, site, kind, coins: loot.coins, items: { ...loot.items }, ...(loot.piece ? { piece: loot.piece } : {}), ...(loot.map ? { map: loot.map } : {}) });

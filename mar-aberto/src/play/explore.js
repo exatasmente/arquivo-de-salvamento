@@ -8,6 +8,7 @@
 import { sitesNear, siteById, sightedSites, KIND_NAMES, REACH, toWorld, puzzleOf, questLog, questsOf, placeQuestsOf, progressOf, QUEST_KINDS, warmth, clueSpot, bearingWord, storyLog, STORY, MAX_LOG } from '../world/explore.js';
 import { portOf, portIds, pierHead, atPort } from '../world/trade.js';
 import { islands, wrapDx, forward } from '../world/island.js';
+import { dungeonOf, dungeonCaches, dungeonCacheAt } from '../world/dungeons.js';
 import { ITEMS } from '../world/craft.js';
 import { createPuzzles } from './explore-puzzle.js';
 import { createTable } from './explore-table.js';
@@ -107,7 +108,7 @@ export function createExplore(c) {
     const r = put({ k: 'site', act: kind, id: s.id, ...extra });
     return r;
   }
-  function useSite(s, kind) {
+  function useSite(s, kind, extra = {}) {
     const mine = mineOf(s);
     if (kind === 'climb') {
       const was = Object.keys(st().found ?? {}).length;
@@ -126,6 +127,11 @@ export function createExplore(c) {
       }
       c.sound('abrir', 0.7); return true;
     }
+    if (kind === 'cache') {
+      const r = act(s, 'cache', { room: extra.room });
+      if (!r.ok) return fail(r, { done: 'Já foi aberto.', room: 'Aqui isso não dá.', act: 'Aqui isso não dá.' });
+      c.sound('abrir', 0.7); return true;
+    }
     if (kind === 'read') { const r = act(s, 'read'); if (!r.ok) return fail(r, { done: 'Já foi lido.', empty: 'As pedras já não dizem mais nada.' }); c.sound('luz', 0.4); say('Uma página da história: está no diário.'); return true; }
     if (kind === 'drink') { const r = act(s, 'drink'); if (!r.ok) return fail(r, { wait: 'Você já bebeu: espere um pouco.' }); c.sound('agua', 0.5); say('Água fresca.'); return true; }
     if (kind === 'embark') { const r = act(s, 'embark'); if (!r.ok) return fail(r, { ship: 'O navio está longe daqui: traga-o até a praia.', many: 'O navio já leva gente demais.', done: 'Já foi levado a bordo.' }); c.sound('chegou', 0.5); say('A bordo: leve-o a um porto.'); return true; }
@@ -136,10 +142,12 @@ export function createExplore(c) {
     const s0 = st();
     for (const s of near()) {
       const d = siteDist(s), mine = mineOf(s);
-      if (d > s.r + REACH - 1 || s.kind === 'buried') continue;
+      // A dungeon's chambers reach past the place's own radius: its far chamber is as far as its mouth.
+      const reach = dungeonOf(s)?.entrance.z ?? s.r;
+      if (d > reach + REACH - 1 || s.kind === 'buried') continue;
       const base = { kind: 'site', radius: clamp(0.9 + s.r * 0.12, 1.2, 3), reach: s.r + 8 };
       const top = [s.x, groundAt(s.x, s.z, s.y) + 1.1, s.z];
-      const E = (id, at, word, fn, o = {}) => out.push({ ...base, ...o, id: `site:${s.id}:${id}`, at, word: `${s.name} · ${word}`, act: fn, target: { site: s.id, what: id === 'open' ? 'chest' : 'sign' }, thing: id === 'open' ? 'chest' : 'place' });
+      const E = (id, at, word, fn, o = {}) => out.push({ ...base, ...o, id: `site:${s.id}:${id}`, at, word: `${s.name} · ${word}`, act: fn, target: o.target ?? { site: s.id, what: id === 'open' ? 'chest' : 'sign' }, thing: o.thing ?? (id === 'open' ? 'chest' : 'place') });
       if (s.acts.includes('climb')) E('climb', top, mine.done ? 'do alto já se viu tudo' : 'subir ao alto', () => useSite(s, 'climb'));
       if (s.acts.includes('read')) E('read', top, mine.done ? 'já lido' : 'ler a pedra', () => useSite(s, 'read'));
       if (s.acts.includes('drink')) E('drink', top, 'beber', () => useSite(s, 'drink'));
@@ -154,8 +162,15 @@ export function createExplore(c) {
         const taken = mine.taken !== undefined;
         const locked = plan && !mine.puz?.solved;
         const name = s.kind === 'bottle' ? 'abrir a garrafa' : s.kind === 'wreck' ? 'mergulhar no casco' : s.kind === 'ruin' || s.kind === 'cave' || s.kind === 'shrine' ? 'abrir o baú' : 'abrir';
-        if (taken) E('open', at, 'já esvaziado', () => say('Já foi aberto.'));
+        if (taken) E('open', at, mine.dungeon?.cleared !== undefined ? 'masmorra limpa' : 'já esvaziado', () => say('Já foi aberto.'));
         else E('open', at, locked ? 'baú trancado' : name, () => useSite(s, 'open'), { act2: plan ? () => { say(plan.alone); } : null, verb2: plan ? 'dica' : null });
+      }
+      // A dungeon's chambers each hold one cache, opened once for a few coins and a thing.
+      const dplan = dungeonOf(s);
+      if (dplan) for (const c of dungeonCaches(dplan)) {
+        if (mine.cache?.[c.room] !== undefined) continue;
+        const at = dungeonCacheAt(dplan, c.room), w = toWorld(s, at.x, at.z);
+        E(`cache${c.room}`, [w.x, groundAt(w.x, w.z, s.y) + 0.6, w.z], `abrir ${c.name}`, () => useSite(s, 'cache', { room: c.room }), { target: { site: s.id, part: `dungeon-cache-${c.room}` }, thing: 'cache' });
       }
       if (s.puzzle) puz.entries(s, out, groundAt);
     }

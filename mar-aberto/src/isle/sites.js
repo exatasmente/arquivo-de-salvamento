@@ -5,6 +5,8 @@
 // the things one acts on; here they are built a few yields a frame, added to the scene and to the walker, and kept up
 // with the sea's state (what was seen, taken, drunk, cleared, and each puzzle's parts).
 import { siteById, sitesOf, toWorld, toLocal, distTo } from '../world/sites.js';
+import { startOf } from '../world/puzzles.js';
+import { guarded } from '../world/explore.js';
 import { islandsNear, terrainY, groundY, CELL } from '../world/island.js';
 import { shortTime } from './sea.js';
 import { buildPlace } from './sites-kinds.js';
@@ -16,6 +18,7 @@ export function createSites(kit, scene, walker, { quality, seed, writing }) {
   const T = kit.T;
   const places = new Map();   // site id -> the record being built or built
   let sitesState = {};
+  let seaState = null;        // the whole sea, kept so a dungeon can ask whether its guard is beaten, live
   const digs = [];
   const digGroup = new T.Group(); digGroup.name = 'site-digs'; scene.add(digGroup);
 
@@ -30,7 +33,10 @@ export function createSites(kit, scene, walker, { quality, seed, writing }) {
   function finish(rec) {
     scene.add(rec.rec.group);
     walker.addCircles(rec.site.id, rec.rec.circles);
-    walker.addPlace(rec.site.id, { floors: rec.rec.floors, walls: rec.rec.walls });
+    walker.addPlace(rec.site.id, { floors: rec.rec.floors, walls: rec.rec.walls, slows: rec.rec.slows ?? [] });
+    // A puzzle never touched has no `puz` in the sea yet; its room still asks every frame whether it is solved, so
+    // the place keeps the untouched state to hand in (the same `puzOf` fallback the play side reads).
+    rec.puz0 = rec.rec.plan ? startOf(rec.rec.plan) : null;
   }
   function drop(id) {
     const rec = places.get(id); if (!rec) return;
@@ -43,7 +49,7 @@ export function createSites(kit, scene, walker, { quality, seed, writing }) {
   }
 
   /** The world's `world.sites(state)`: called on every change; it holds what a place reads each frame. */
-  function set(state) { sitesState = state?.sites ?? {}; }
+  function set(state) { sitesState = state?.sites ?? {}; seaState = state ?? null; }
 
   /** The world's per-frame step: build near places, drop the far, and apply what the two did there. */
   function update(eye, clock, dt, { lamps, wind }) {
@@ -70,7 +76,10 @@ export function createSites(kit, scene, walker, { quality, seed, writing }) {
     for (const [id, rec] of [...places]) {
       if (!rec.rec) continue;
       const st = stateOf(id);
-      const env = { st, taken: st.taken !== undefined, puz: st.puz, solvedAt: st.puz?.solved, t: clock, ts, eye, lamps, wind, fresh: rec.fresh };
+      // A dungeon's guard door reads whether a guard still stands there, live — so it opens once the guard is beaten
+      // (or when no guard ever stood), and shuts again if the guard comes back. Only dungeons ask (the check costs a foe).
+      // Its mouth and cache doors read the same state, with the caches taken, in `env.dungeon`.
+      const env = { st, taken: st.taken !== undefined, puz: st.puz ?? rec.puz0 ?? undefined, solvedAt: st.puz?.solved, beaten: rec.rec.dungeon && seaState ? !guarded(seaState, siteById(id), clock) : undefined, dungeon: rec.rec.dungeon && seaState ? { beaten: !guarded(seaState, siteById(id), clock), caches: st.cache ?? {} } : undefined, t: clock, ts, eye, lamps, wind, fresh: rec.fresh };
       rec.rec.apply(env, dt);
       if (rec.fresh) rec.fresh = false;
       // the sign gains the place's name once it is seen
