@@ -8,6 +8,7 @@ import { PLAN_BY_ID } from './plans.js';
 import * as explore from './explore.js';
 import * as fight from './fight.js';
 import * as air from './air.js';
+import * as events from './events.js';
 import { forward } from './island.js';
 import { ITEMS, RECIPE_BY_ID, ROOM_COST, START, CARRY, HOLD, STASH, countIn, has, take, give } from './craft.js';
 import { NODE_KINDS, nodeById, yieldOf, isBack } from './nodes.js';
@@ -15,7 +16,7 @@ import { VALUE, PURSE, MAX_CARGO, BOARD_EVERY, portOf, canFound, islandAt, atPor
 
 export const VERSION = 10;
 // The modules that add state and ops of their own (each: init(), upgrade(s), OPS). An op rules.js does not know is theirs.
-const MORE = [explore, fight, air];
+const MORE = [explore, fight, air, events];
 const MORE_OPS = Object.assign({}, ...MORE.map((m) => m.OPS));
 /** How near the boat the dinghy must be to be lowered from it or hoisted back aboard. */
 export const ALONGSIDE = 9;
@@ -609,7 +610,14 @@ export function restOf(state, seat) {
 export function readIsland(d) {
   const s = readOld(d);
   if (!s) return null;
-  if (s.v === VERSION && d.v === VERSION) return s;
+  if (s.v === VERSION && d.v === VERSION) {
+    // Even a sea of this version may lack a module added since it was stored: the modules add what it lacks,
+    // and nothing else changes (the upgrades only fill what is missing).
+    const u = s === d ? structuredClone(s) : s;
+    useSea(u.seed);
+    for (const m of MORE) m.upgrade(u);
+    return u;
+  }
   // Whatever version it came from, the modules add what it lacks.
   const u = s === d ? structuredClone(s) : s;
   useSea(u.seed);
