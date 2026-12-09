@@ -1,8 +1,9 @@
 // The events of the sea as rules: the schedule is pure of the seed and the clock, one at a time, and the op resolves
-// each event with a small reward or cost. Nothing here touches the game; run with `node --test test/world-events.test.js`.
+// each event with a small reward or cost. The module is wired into the rules (rules.js MORE), so a new sea is born
+// with the journal and the op runs through apply(); run with `node --test test/world-events.test.js`.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createIsland, readIsland, VERSION } from '../src/world/rules.js';
+import { createIsland, readIsland, apply, VERSION } from '../src/world/rules.js';
 import { useSea, depthAt, islandsNear, wrapDx } from '../src/world/island.js';
 import * as events from '../src/world/events.js';
 import { CARRY, countIn } from '../src/world/craft.js';
@@ -28,26 +29,40 @@ const findSlot = (kind, start = 0, max = 6000) => {
   return null;
 };
 
-test('no version bump: a stored sea gains events and reads exactly as it did otherwise', () => {
+test('no version bump: a new sea is born with events, and a stored sea gains them on read', () => {
   assert.equal(VERSION, 10);
   assert.ok(events.init().events.log, 'init gives a journal');
   const s = createIsland(SEA);
-  assert.equal(s.events, undefined, 'rules.js has not patched the module in yet (the producer\'s two lines do)');
-  events.upgrade(s);
-  assert.deepEqual(s.events, { log: [] }, 'upgrade adds only the journal');
+  assert.deepEqual(s.events, { log: [] }, 'a new sea is born with the journal');
   const before = structuredClone(s);
   events.upgrade(s);
   assert.deepEqual(s, before, 'a sea that already has it is untouched');
 });
 
-test('a stored sea that lacks the module still reads (readIsland already keeps every older sea readable)', () => {
+test('a stored sea that lacks the module still reads, and gains it (readIsland already keeps every older sea readable)', () => {
   const s = createIsland(SEA);
   delete s.events;
   const r = readIsland(structuredClone(s));
   assert.ok(r, 'readIsland reads it');
   assert.equal(r.v, VERSION);
-  events.upgrade(r);
-  assert.ok(Array.isArray(r.events.log));
+  assert.ok(Array.isArray(r.events.log), 'readIsland added the journal');
+});
+
+test('wired into the rules: apply() resolves an event, once, through the game\'s own op', () => {
+  const s = createIsland(SEA);
+  const { n, sl } = findSlot('bottle');
+  const t = n * events.EVENT_EVERY + 10;
+  const ev = events.eventAt(s, [sl.x, sl.z], t);
+  const op = { k: 'event', id: ev.id, act: ev.act, t, at: [sl.x + 5, sl.z], live: [sl.x, sl.z, 0] };
+  const coins0 = s.coins;
+  const r = apply(s, 'a', op);
+  assert.ok(r.ok, JSON.stringify(r));
+  assert.ok(r.state.coins > coins0, 'coins paid through the rules');
+  assert.equal(r.state.events.log.length, 1, 'journal written through the rules');
+  assert.equal(r.state.events.log[0].id, ev.id);
+  assert.equal(r.state.events.log[0].seat, 'a');
+  assert.equal(events.eventAt(r.state, [sl.x, sl.z], t), null, 'over: it does not come back');
+  assert.equal(apply(r.state, 'a', op).error, 'gone', 'a second page\'s report of the same event is gone');
 });
 
 test('the schedule: a slot is deterministic, most have an event, and the place is deep water clear of every shore', () => {
