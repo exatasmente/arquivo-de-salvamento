@@ -46,8 +46,9 @@ export function createControls({ canvas, emit }) {
       return;
     }
     if (c.atWheel) {
-      // at the wheel every key does one thing of the ship (A/D rudder and W/S sails are read in poll)
-      const h = { KeyE: 'use', KeyX: 'center', KeyH: 'hold', KeyZ: 'sheetOn', KeyC: 'sheetOn', KeyV: 'manual', KeyR: 'thrUp', KeyF: 'thrDown', KeyJ: 'anchor', KeyP: 'vane', KeyM: 'chart', KeyI: 'bag', Tab: 'bag', KeyG: 'wave', KeyT: 'view', KeyL: 'wings', KeyY: 'weapon', KeyU: 'eat', Digit1: 'mend', Digit2: 'flare' }[e.code];
+      // at the wheel every key does one thing of the ship (A/D rudder and W/S sails are read in poll); Q lifts off
+      // or sets down, when the ship is fitted with its envelope
+      const h = { KeyE: 'use', KeyX: 'center', KeyH: 'hold', KeyZ: 'sheetOn', KeyC: 'sheetOn', KeyV: 'manual', KeyR: 'thrUp', KeyF: 'thrDown', KeyJ: 'anchor', KeyP: 'vane', KeyM: 'chart', KeyI: 'bag', Tab: 'bag', KeyG: 'wave', KeyT: 'view', KeyL: 'wings', KeyY: 'weapon', KeyU: 'eat', Digit1: 'mend', Digit2: 'flare', KeyQ: 'air' }[e.code];
       if (h) emit(h, true);
       return;
     }

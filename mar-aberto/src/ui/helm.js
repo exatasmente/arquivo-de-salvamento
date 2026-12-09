@@ -100,8 +100,10 @@ function drawDesk(g, ui, m, W, H, sf) {
   { const c = cols[1], mx = c.x + c.w / 2; windDial(g, mx, cyD, r, m.wind.rel, m.wind.noGo); text(g, `vento ${Math.round(m.wind.kn)} nós`, mx, cyD + r + 12, { size: sm, align: 'center' }); text(g, m.windWord, mx, cyD + r + 30, { size: sm, align: 'center', color: m.windWarn ? C.red : C.ink2, max: c.w }); }
   // speed
   { const c = cols[2], mx = c.x + c.w / 2; gauge(g, mx, cyD, r, m.kn, 12, num1(m.kn)); text(g, 'nós', mx, cyD + r + 12, { size: sm, align: 'center' }); }
-  // depth
-  { const c = cols[3], mx = c.x + c.w / 2; gauge(g, mx, cyD, r, Math.min(30, m.depth), 30, `${num1(m.depth)}`, { warn: m.shoal }); text(g, m.shoal ? 'raso!' : 'm sob a quilha', mx, cyD + r + 12, { size: sm, align: 'center', bold: m.shoal, color: m.shoal ? C.red : C.ink, max: c.w }); }
+  // depth — in the air the keel's depth is the ship's height instead
+  { const c = cols[3], mx = c.x + c.w / 2;
+    if (m.air?.aloft) { gauge(g, mx, cyD, r, Math.min(120, m.air.alt), 120, `${Math.round(m.air.alt)}`); text(g, 'm no ar', mx, cyD + r + 12, { size: sm, align: 'center' }); }
+    else { gauge(g, mx, cyD, r, Math.min(30, m.depth), 30, `${num1(m.depth)}`, { warn: m.shoal }); text(g, m.shoal ? 'raso!' : 'm sob a quilha', mx, cyD + r + 12, { size: sm, align: 'center', bold: m.shoal, color: m.shoal ? C.red : C.ink, max: c.w }); } }
   // the view: from the wheel, or from outside (the mouse's wheel takes it nearer and farther)
   cap(['T'], cols[2].x, ky, m.outside ? 'vista · roda afasta' : 'vista de fora');
   // telegraph + fuel
@@ -121,6 +123,8 @@ function drawDesk(g, ui, m, W, H, sf) {
   { const c = cols[6], lx = c.x + 12; g.fillStyle = m.anchored ? '#e8b23a' : C.paper3; g.beginPath(); g.arc(lx, top + 12, 8, 0, TAU); g.fill(); g.strokeStyle = C.ink; g.lineWidth = 1.5; g.stroke();
     text(g, m.anchored ? 'fundeado' : 'navegando', lx + 14, top + 12, { size: sm, bold: true });
     text(g, `barômetro: ${m.glass}`, c.x, top + 38, { size: sm, color: m.glassWarn ? C.red : C.ink2, max: c.w });
+    if (m.air?.fit) text(g, m.air.aloft ? `no ar · ${Math.round(m.air.alt)} m · roda sobe/desce` : 'envelope dobrado', c.x, top + 58, { size: sm, color: C.ink2, max: c.w });
+    if (m.air?.fit) cap(['Q'], c.x, ky - 52, m.air.aloft ? 'pousar' : 'levantar');
     cap(['J'], c.x, ky - 26, m.anchored ? 'levantar âncora' : 'lançar âncora'); cap(['E'], c.x, ky, 'soltar o timão'); }
   return true;
 }
@@ -149,14 +153,18 @@ function drawTouch(g, ui, m, act, W, H, sf, phone) {
     ['helm:hold', m.holding ? 'rumo ✓' : 'rumo', { act: () => act.hold(), on: m.holding }],
     ['helm:auto', m.sheet == null ? 'auto ✓' : 'auto', { act: () => act.auto(), on: m.sheet == null }],
   ];
+  // the airship: lift off or set down, and climb or sink while aloft (each tap is one 5 m step toward the target)
+  if (m.air?.fit) BUTTONS.push(['helm:air', m.air.aloft ? 'pousar' : 'levantar', { act: () => (m.air.aloft ? act.land() : act.cast()) }]);
+  if (m.air?.aloft) BUTTONS.push(['helm:airUp', 'subir ▲', { act: () => act.airStep?.(5) }], ['helm:airDn', 'descer ▼', { act: () => act.airStep?.(-5) }]);
   const VIEW = ['helm:view', m.outside ? 'ver do timão' : 'ver de fora', { act: () => act.view?.(), on: m.outside }];
   const bh = 44, gap = 8;
   let ly, lh, bx0, bw;
   if (portrait) {
-    // two rows of four under the instruments, the lever and the wheel at the foot
-    const by = iy + ih + 10, bwi = (x1 - x0 - gap * 3) / 4;
+    // two rows of four under the instruments, the lever and the wheel at the foot (a third row when the airship's
+    // buttons are there too)
+    const by = iy + ih + 10, bwi = (x1 - x0 - gap * 3) / 4, rowsN = Math.ceil(BUTTONS.length / 4);
     BUTTONS.forEach(([id, label, o], i) => btn(id, [x0 + (i % 4) * (bwi + gap), by + Math.floor(i / 4) * (bh + gap), bwi, bh], label, o));
-    ly = by + 2 * (bh + gap) + 4; lh = H - sf.b - 10 - ly;
+    ly = by + rowsN * (bh + gap) + 4; lh = H - sf.b - 10 - ly;
   } else { ly = y0 + 4; lh = H - sf.b - 10 - ly; }
   // the lever (left), the wheel (right), with room between them for what they do in words
   const lw = 80, lx = x0;

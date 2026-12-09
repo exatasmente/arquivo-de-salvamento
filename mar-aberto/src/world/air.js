@@ -11,6 +11,15 @@ import { has, take } from './craft.js';
 
 /** The ceiling the envelope holds the ship at (metres over the waterline). */
 export const AIR_MAX = 120;
+/** How far one climb step moves the ship (metres): the page asks for the next step while the pilot holds the climb. */
+export const ALT_STEP = 2;
+
+/** One climb step from `alt` toward `target`: ALT_STEP nearer, bounded 0…AIR_MAX. */
+export function nextAlt(alt, target) {
+  const a = num(alt) ? alt : 0, t = num(target) ? target : 0;
+  if (Math.abs(t - a) <= ALT_STEP) return clampAlt(t);
+  return clampAlt(a + Math.sign(t - a) * ALT_STEP);
+}
 /** What bending the envelope on takes: cloth for the balloon, rope for its lines, planks for the basket ring. */
 export const FIT_COST = { cloth: 24, rope: 10, plank: 6 };
 

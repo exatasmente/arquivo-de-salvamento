@@ -4,8 +4,10 @@
 // the ceiling, a landing back on the water. A stored sea without the air reads on (VERSION does not move).
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import * as T from '../vendor/three/three.module.js';
 import { createIsland, apply, VERSION } from '../src/world/rules.js';
 import * as air from '../src/world/air.js';
+import { buildEnvelope } from '../src/isle/ship.js';
 
 const sea = (id) => createIsland(id);
 const freeSea = (id) => { const s = sea(id); s.free = true; return s; };
@@ -96,6 +98,41 @@ test('an act the module does not know is refused', () => {
   const s = sea('air-act');
   assert.equal(air.OPS.air(s, 'a', { act: 'hover' }), 'act');
   assert.equal(air.OPS.air(s, 'a', {}), 'act');
+});
+
+test('the climb moves 2 m a step toward the target, and stops at the water and the ceiling', () => {
+  assert.equal(air.ALT_STEP, 2);
+  assert.equal(air.nextAlt(0, 10), 2);
+  assert.equal(air.nextAlt(10, 0), 8);
+  assert.equal(air.nextAlt(9, 10), 10, 'a step that would pass the target lands on it');
+  assert.equal(air.nextAlt(40, 40), 40);
+  assert.equal(air.nextAlt(119, 200), air.AIR_MAX, 'the ceiling holds');
+  assert.equal(air.nextAlt(1, -50), 0, 'the water holds');
+  assert.equal(air.nextAlt(undefined, 10), 2, 'a missing altitude climbs from the water');
+  assert.equal(air.nextAlt(10, undefined), 8, 'a missing target sinks to the water');
+});
+
+test('the envelope is a balloon over the ship, with lines down to the deck, sized by the ship', () => {
+  const kit = { mat: (c) => new T.MeshLambertMaterial({ color: c }), outline() {} };
+  const small = buildEnvelope(T, kit, { len: 12, beam: 3, mastTop: 8 });
+  assert.equal(small.name, 'envelope');
+  const balloon = small.getObjectByName('envelope-balloon');
+  assert.ok(balloon?.isMesh, 'the balloon is a mesh');
+  assert.equal(balloon.scale.z, 12 * 0.42, 'the balloon runs most of the ship’s length');
+  assert.equal(balloon.scale.x, 2.2, 'a short ship still gets a balloon worth seeing');
+  assert.ok(balloon.position.y > 8, 'the balloon rides over the mast’s top');
+  const lines = small.getObjectByName('envelope-lines');
+  assert.ok(lines?.isLineSegments, 'the lines are line segments');
+  const pos = lines.geometry.attributes.position;
+  assert.equal(pos.count, 8, 'four lines, two ends each');
+  assert.ok(Math.abs(pos.getY(0) - (balloon.position.y - balloon.scale.x * 0.82)) < 1e-4, 'a line starts at the balloon’s belly');
+  assert.ok(Math.abs(pos.getY(1) - 1.2) < 1e-4, 'and ends at the deck');
+  // a longer ship gets a longer, fatter balloon, still over its mast
+  const big = buildEnvelope(T, kit, { len: 30, beam: 6, mastTop: 11 });
+  const bigBalloon = big.getObjectByName('envelope-balloon');
+  assert.equal(bigBalloon.scale.z, 30 * 0.42);
+  assert.equal(bigBalloon.scale.x, 30 * 0.14);
+  assert.ok(bigBalloon.position.y > 11);
 });
 
 test('the rules route the air op when air.js is in MORE (the two lines in src/world/rules.js)', () => {
