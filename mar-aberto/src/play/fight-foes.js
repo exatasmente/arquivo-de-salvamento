@@ -25,11 +25,45 @@ const dist = (a, b) => Math.hypot(wrapDx(a.x - b.x), a.z - b.z);
 const angleDiff = (a, b) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
 const toward = (from, to) => { const dx = wrapDx(to.x - from.x), dz = to.z - from.z; return Math.atan2(-dx, -dz); };   // yaw 0 looks to -z
 
+/** How much of a foe is still fighting: its hull 0 … 1, whole at 1. */
+export const wearOf = (def) => Math.max(0, Math.min(1, def.hp ?? 1));
+/** A hurt ship sails slower: whole at full speed, down to half speed as its hull goes. */
+export const speedFactorOf = (def) => 0.5 + 0.5 * wearOf(def);
+/** A hurt crew reloads slower: the volley interval grows to twice its whole-ship length. */
+export const reloadOf = (def) => (def.every ?? 6) * (2 - wearOf(def));
+/** Balls in one broadside: half the guns, fewer as guns are shot away — always at least one while it still fights. */
+export const shotsPerBroadside = (def) => Math.max(1, Math.round(((def.guns ?? 2) / 2) * (0.4 + 0.6 * wearOf(def))));
+/** Balls a pirate ship carries: six per gun, twelve broadsides at full strength. */
+export const AMMO_PER_GUN = 6;
+export const ammoOf = (def) => (def.guns ?? 2) * AMMO_PER_GUN;
+
+/**
+ * How the wind bears on a ship heading `h`: running before it the ship keeps full way, on the beam it keeps seven
+ * tenths, and pointed into it four tenths — a sail still draws, but barely. `wind` is the vector the air moves
+ * along; calm air is no hindrance.
+ */
+export function windFactorOf(h, wind) {
+  const sp = Math.hypot(wind[0], wind[1]);
+  if (sp < 0.5) return 1;
+  const along = (-Math.sin(h) * wind[0] - Math.cos(h) * wind[1]) / sp;   // 1 running, -1 in irons
+  return 0.4 + 0.6 * (1 + along) / 2;
+}
+
+/**
+ * Where a ball must be aimed to meet a moving target: the target's place when the ball comes down, the flight time
+ * being the range over the ball's speed. A still target is aimed at where it sits.
+ */
+export function leadPoint(from, to, speed = BALL_SPEED) {
+  const flight = Math.max(0.5, dist(from, to) / speed), v = to.v ?? 0, h = to.h ?? 0;
+  return { x: to.x - Math.sin(h) * v * flight, z: to.z - Math.cos(h) * v * flight };
+}
+
 /** A sim for a foe def as the rules give it ({ id, kind, type, x, z, h, speed, notice, leash, reach, every, … }). */
 export function makeSim(def, at = null) {
   return {
     id: def.id, def, kind: def.kind, type: def.type, x: at?.x ?? def.x, z: at?.z ?? def.z, h: at?.h ?? def.h ?? 0, mode: at?.m ?? 0, u: 0,
     home: { x: def.x, z: def.z }, ph: 'idle', phT: 0, cd: 1, stagger: 0, wander: null, wanderT: 0, hits: 0, flee: 0, aim: 0, volley: 0, weakT: 0,
+    ammo: ammoOf(def), dry: false,
   };
 }
 const sizeOf = (s) => SIZE[s.kind] ?? 1;
@@ -136,12 +170,15 @@ function stepShip(s, dt, W) {
   const target = b?.afloat ? b : null, range = target ? dist(s, target) : Infinity, atHome = dist(s, s.home);
   const safe = target && W.safe?.(target);
   if ((d.hp < 0.35 || d.fled || safe) && target && range < d.notice * 1.6 && s.ph !== 'flee') { s.ph = 'flee'; s.phT = 0; }
-  const sail = (tx, tz, f) => { moveTo(s, tx, tz, d.speed * f, dt, W.can); };
+  // A hurt ship fights worse: it sails and turns slower, and its crew reloads slower. The wind bears on it too: it
+  // keeps full way running before the wind and barely makes way pointed into it.
+  const spd = speedFactorOf(d), wind = W.windAt?.(s.x, s.z), wf = wind ? windFactorOf(s.h, wind) : 1;
+  const sail = (tx, tz, f) => { moveTo(s, tx, tz, d.speed * f * spd * wf, dt, W.can); };
   switch (s.ph) {
     case 'idle': case 'sail': {
       s.ph = 'sail'; s.mode = 0;
       if (dist(s, s.home) > 12) sail(s.home.x, s.home.z, 0.85);
-      if (target && range < d.notice && !safe && d.hp >= 0.35) { s.ph = 'hail'; s.phT = 0; W.tell?.(s); }
+      if (target && range < d.notice && !safe && !s.dry && d.hp >= 0.35) { s.ph = 'hail'; s.phT = 0; W.tell?.(s); }
       break;
     }
     case 'hail': {   // a sail seen: it holds its course a long beat, showing a flag, before it turns on the ship
@@ -153,24 +190,27 @@ function stepShip(s, dt, W) {
     }
     case 'close': {
       s.mode = 1;
-      if (!target || range > d.notice * 1.7 || atHome > d.leash) { s.ph = 'sail'; s.phT = 0; break; }
+      if (!target || range > d.notice * 1.7 || atHome > d.leash || s.dry) { s.ph = 'sail'; s.phT = 0; break; }
       if (range <= d.reach * 0.8) { s.ph = 'broad'; s.phT = 0; break; }
       sail(target.x, target.z, 0.92);
       break;
     }
     case 'broad': {
       s.mode = 1;
-      if (!target || range > d.reach * 1.5 || atHome > d.leash) { s.ph = range < d.notice * 1.7 && target ? 'close' : 'sail'; s.phT = 0; break; }
+      if (!target || range > d.reach * 1.5 || atHome > d.leash || s.dry) { s.ph = range < d.notice * 1.7 && target ? 'close' : 'sail'; s.phT = 0; break; }
       const brg = toward(s, target), want = brg + (angleDiff(s.h, brg) >= 0 ? Math.PI / 2 : -Math.PI / 2), off = angleDiff(want, s.h);
-      s.h += Math.max(-0.5 * dt, Math.min(0.5 * dt, off));
-      const f = 0.45; s.x = wrapX(s.x - Math.sin(s.h) * d.speed * f * dt); s.z -= Math.cos(s.h) * d.speed * f * dt; s.u = d.speed * f;
+      s.h += Math.max(-0.5 * spd * dt, Math.min(0.5 * spd * dt, off));
+      const f = 0.45; s.x = wrapX(s.x - Math.sin(s.h) * d.speed * f * spd * wf * dt); s.z -= Math.cos(s.h) * d.speed * f * spd * wf * dt; s.u = d.speed * f * spd * wf;
       if (Math.abs(off) < 0.3 && s.cd <= 0 && range <= d.reach) { s.ph = 'aim'; s.phT = 0; }
       break;
     }
     case 'aim': {   // the gunners' long aim: the ship can still turn away
       s.mode = 2; s.u = -1;
       if (!target || range > d.reach * 1.3) { s.ph = 'close'; s.phT = 0; break; }
-      if (s.phT >= AIM_TIME) { W.volley(s, target); s.ph = 'reload'; s.phT = 0; s.cd = d.every; s.volley++; }
+      if (s.phT >= AIM_TIME) {
+        if (s.ammo <= 0) { s.dry = true; s.ph = 'sail'; s.phT = 0; break; }   // out of shot: it breaks off, and stays off
+        W.volley(s, target); s.ammo = Math.max(0, s.ammo - shotsPerBroadside(d)); s.ph = 'reload'; s.phT = 0; s.cd = reloadOf(d); s.volley++;
+      }
       break;
     }
     case 'reload': {

@@ -4,12 +4,12 @@
 // game.js makes one of these (`createFight(env)`), calls `update` once a frame and the small hooks below; the foes'
 // manners are in fight-foes.js, their markers and shots in fight-draw.js, the screens in ui/health.js and ui/guns.js.
 import * as R from '../world/fight.js';
-import { wrapDx, wrapX, groundY, depthAt, islands } from '../world/island.js';
+import { wrapDx, wrapX, groundY, depthAt, islands, windAt } from '../world/island.js';
 import { ITEMS, listed } from '../world/craft.js';
 import { shipOf, costOf, STARTER } from '../world/ship.js';
 import { portOf, portIds, pierHead } from '../world/trade.js';
 import { yardAt } from '../world/rules.js';
-import { makeSim, stepFoe, wire, ballFall, BALL_SPEED, SIZE, SIGMA } from './fight-foes.js';
+import { makeSim, stepFoe, wire, ballFall, BALL_SPEED, SIZE, SIGMA, shotsPerBroadside, leadPoint } from './fight-foes.js';
 import { createFightDraw } from './fight-draw.js';
 import * as THREE from 'three';
 
@@ -284,6 +284,7 @@ export function createFight(env) {
     tell(s) { sound(s.def.type === 'ship' ? 'vela' : 'rosnado', 0.5); },
     safe(b) { return R.inHome(b.x, b.z) || near1Home(b) || nearPort(b); },
     volley(s, b) { volley(s, b); },
+    windAt(x, z) { return windAt(x, z, clock()); },
   };
   const near1Home = (b) => { const d = Math.max(Math.abs(wrapDx(b.x)), Math.abs(b.z)); return d < R.HOME_HALF + 250; };
   let portCache = { at: -9, list: [] };
@@ -308,15 +309,15 @@ export function createFight(env) {
     draw.flash([b.x, 2, b.z], 2.2, 380, '#ffb070');
     if (performance.now() - F.lastShipHit > 2500) { F.lastShipHit = performance.now(); const st = R.shipState(state()); toast(st === 'disabled' ? 'O casco cedeu: o navio não navega mais.' : st === 'sunk' ? 'O navio está indo a pique.' : 'O casco foi atingido.'); }
   }
-  /** A pirate ship's broadside: balls fall around the target's place with a spread; the ones that reach the hull are one report. */
+  /** A pirate ship's broadside: balls fall around where the target will be when they come down, with a spread; the ones that reach the hull are one report. */
   function volley(s, b) {
-    const n = Math.max(1, Math.round((s.def.guns ?? 2) / 2)), from = { x: s.x, z: s.z }, t0 = performance.now();
+    const n = shotsPerBroadside(s.def), from = { x: s.x, z: s.z }, t0 = performance.now(), aim = leadPoint(from, b);
     const rnd = () => { let u = 0, v = 0; while (!u) u = Math.random(); while (!v) v = Math.random(); return [Math.sqrt(-2 * Math.log(u)) * Math.cos(6.283 * v), Math.sqrt(-2 * Math.log(u)) * Math.sin(6.283 * v)]; };
     const range = dist(from, b), flight = Math.max(0.5, range / BALL_SPEED);
     s.fire = 0.6; sound('canhao', clamp(1 - range / 400, 0.3, 0.9)); draw.flash([s.x, 3, s.z], 1.5, 240, '#ffd890');
     let hit = false, left = n;
     for (let i = 0; i < n; i++) {
-      const [n1, n2] = rnd(), fall = ballFall(from, { x: b.x, z: b.z }, n1, n2);
+      const [n1, n2] = rnd(), fall = ballFall(from, aim, n1, n2);
       draw.shoot({ kind: 'ball', a: [s.x, 2.5, s.z], b: [fall.x, 0.3, fall.z], dur: flight, arc: range * 0.06, done: () => {
         const bn = boatNow(), d = dist(fall, bn);   // where the ship is when the ball comes down
         if (bn.afloat && d <= bn.half * 0.75 + 2.5 && !hit) { hit = true; report(s, 'hull'); for (const p of F._people) if (!p.down && (p.id === seat() ? G.aboard : env.peerNow()?.aboard)) { /* a splinter: no */ } }
@@ -362,9 +363,9 @@ export function createFight(env) {
     F._marks = list;
   }
   function cosmeticVolley(f, x, z) {
-    const b = boatNow(), n = Math.max(1, Math.round((f.guns ?? 2) / 2)), range = Math.hypot(wrapDx(b.x - x), b.z - z);
+    const b = boatNow(), n = shotsPerBroadside(f), range = Math.hypot(wrapDx(b.x - x), b.z - z), aim = leadPoint({ x, z }, b);
     sound('canhao', clamp(1 - range / 400, 0.3, 0.9)); draw.flash([x, 3, z], 1.5, 240, '#ffd890');
-    for (let i = 0; i < n; i++) { const fx = b.x + (Math.random() - 0.5) * 18, fz = b.z + (Math.random() - 0.5) * 18; draw.shoot({ kind: 'ball', a: [x, 2.5, z], b: [fx, 0.3, fz], dur: Math.max(0.5, range / BALL_SPEED), arc: range * 0.06, done: () => world.splash?.([fx, fz], 0.8) }); }
+    for (let i = 0; i < n; i++) { const fx = aim.x + (Math.random() - 0.5) * 18, fz = aim.z + (Math.random() - 0.5) * 18; draw.shoot({ kind: 'ball', a: [x, 2.5, z], b: [fx, 0.3, fz], dur: Math.max(0.5, range / BALL_SPEED), arc: range * 0.06, done: () => world.splash?.([fx, fz], 0.8) }); }
   }
 
   // ---------- the ship hurt, the wreck, the tow ----------------------------------------------------------------------
