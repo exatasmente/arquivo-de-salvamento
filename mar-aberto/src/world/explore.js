@@ -14,7 +14,7 @@ export * from './sites.js';
 export { PUZZLE_KINDS, LAPSE, BODY, GLYPHS, puzzleOf, partOf, puzOf, startOf, solved, activeAt, doorOpen, loadOf, beamOf, inscriptionAt, shownTo, solutionOps } from './puzzles.js';
 export { POINTS, STARTING, TABLE_REACH, LINES, ADJ, pointXY, newTable, onBoard, totalOf, millAt, phaseOf, movesOf, takesOf, winnerOf, keeperMove } from './tavern.js';
 export { QUEST_KINDS, MAX_LOG, questsOf, questOf, placeQuestsOf, progressOf, questLog } from './quests.js';
-export { STORY, storyLog, lootFor, clueOf, clueSpot, bearingWord, warmth, PACE, DIG, MAX_CLUES } from './treasure.js';
+export { STORY, storyLog, lootFor, PUZZLE_REWARD, clueOf, clueSpot, bearingWord, warmth, PACE, DIG, MAX_CLUES } from './treasure.js';
 
 const num = (v) => typeof v === 'number' && Number.isFinite(v);
 const pos = (a) => Array.isArray(a) && a.length === 2 && a.every(num) && Math.abs(a[0]) < 62000 && Math.abs(a[1]) < 12000;
