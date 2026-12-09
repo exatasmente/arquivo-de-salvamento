@@ -53,6 +53,32 @@ function smokeMaterial(T) {
   });
 }
 
+/**
+ * The envelope of a fitted airship: an ellipsoid balloon over the ship, in the ship's frame, with its lines down to
+ * the deck. Pure geometry (no scene): the ship hangs it when fitted, and hides it when not. `dims`: { len, beam,
+ * mastTop } — the ship's length, its beam, and the height of the foremost mast's top over the waterline.
+ */
+export function buildEnvelope(T, kit, { len, beam, mastTop }) {
+  const group = new T.Group(); group.name = 'envelope';
+  const L = Math.max(6, len), r = Math.max(2.2, L * 0.14), cy = (mastTop ?? 8) + r * 0.75 + 1.2;
+  const balloon = new T.Mesh(new T.IcosahedronGeometry(1, 2), kit.mat('#c0564a'));
+  balloon.name = 'envelope-balloon';
+  balloon.scale.set(r, r * 0.82, L * 0.42);
+  balloon.position.set(0, cy, 0);
+  balloon.castShadow = true; balloon.frustumCulled = false;
+  kit.outline?.(balloon);
+  group.add(balloon);
+  // the lines: from the balloon's belly to four points on the deck
+  const pts = [];
+  for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) pts.push(0, cy - r * 0.82, 0, sx * beam * 0.45, 1.2, sz * L * 0.32);
+  const lg = new T.BufferGeometry();
+  lg.setAttribute('position', new T.BufferAttribute(new Float32Array(pts), 3));
+  const lines = new T.LineSegments(lg, new T.LineBasicMaterial({ color: '#3a3230' }));
+  lines.name = 'envelope-lines'; lines.frustumCulled = false;
+  group.add(lines);
+  return group;
+}
+
 export function createWorldShip(kit, sea, { quality = 'alta', seed = 0, design: first = STARTER, interior = 14, sync = true, name = 'boat' } = {}) {
   const T = kit.T;
   const phone = quality === 'celular';
@@ -66,7 +92,7 @@ export function createWorldShip(kit, sea, { quality = 'alta', seed = 0, design: 
   // ---- what hangs on the ship's anchors: the cloth, the pennant, the lantern's glow ------------------------------
   const sailMat = kit.make({ dual: true, side: T.DoubleSide });
   const NU = phone ? 7 : 11, NV = phone ? 9 : 15;
-  let sails = [], pennant = null, lantern = null, halo = null, lanternAt = [0, 2, 3];
+  let sails = [], pennant = null, lantern = null, halo = null, lanternAt = [0, 2, 3], envelope = null;
   const furlStay = [];
   function clearRig() {
     for (const s of sails) { s.mesh.parent?.remove(s.mesh); s.cloth.geometry.dispose(); }
@@ -74,6 +100,7 @@ export function createWorldShip(kit, sea, { quality = 'alta', seed = 0, design: 
     for (const f of furlStay) { f.parent?.remove(f); f.geometry.dispose(); }
     furlStay.length = 0;
     if (pennant) { pennant.group.parent?.remove(pennant.group); pennant.dispose?.(); pennant = null; }
+    if (envelope) { envelope.parent?.remove(envelope); envelope.traverse((o) => o.geometry?.dispose?.()); envelope = null; }
   }
   /** Hangs cloth on every sail the drawn ship's rig gives, and the pennant and the lantern; again when the ship changes. */
   function rig() {
@@ -131,6 +158,11 @@ export function createWorldShip(kit, sea, { quality = 'alta', seed = 0, design: 
       lantern = new T.Group(); lantern.add(halo); root.add(lantern);
     }
     lantern.position.set(...lanternAt);
+    // the envelope: hung when the ship is fitted with one (a ship refitted on the slip gets it again here)
+    if (envelope) { envelope.parent?.remove(envelope); envelope.traverse((o) => o.geometry?.dispose?.()); envelope = null; }
+    envelope = buildEnvelope(T, kit, { len: len(), beam: half() * 2, mastTop: A.masts[0]?.top?.[1] ?? 8 });
+    envelope.visible = Boolean(st.airFit);
+    root.add(envelope);
     for (const sl of sails) sl.cloth.reset(sl.pin);
     smokeAt = A.funnel ?? null;
     slipKey = null;
@@ -211,7 +243,7 @@ export function createWorldShip(kit, sea, { quality = 'alta', seed = 0, design: 
   let smNext = 0, smAcc = 0, smokeAt = null;
 
   // ---- the motion -------------------------------------------------------------------------------------------------
-  const M = { y: 0, vy: 0, p: 0, vp: 0, ro: 0, vr: 0, last: null, depth: 0, spray: 0, boom: 0.2, swell: 1, lastF: null };
+  const M = { y: 0, vy: 0, p: 0, vp: 0, ro: 0, vr: 0, last: null, depth: 0, spray: 0, boom: 0.2, swell: 1, lastF: null, alt: 0 };
   const tmpV = new T.Vector3(), inverse = new T.Matrix4();
   const len = () => (L ? L.length : 9), half = () => (L ? L.beam / 2 : 1.5);
   const hbAt = (z) => (L ? Math.max(0, L.hb(clamp(z, L.zBow, L.zStern))) : 1.4);
@@ -281,7 +313,9 @@ export function createWorldShip(kit, sea, { quality = 'alta', seed = 0, design: 
   /**
    * Places the ship at the sea's time t: { x, z, h, u, w, r, heel, rudder, sail, sheet, boom, beta, attack, v } as
    * sail.js gives it, with `throttle` (-0.5..1) and `steaming` (true while the engine has fuel and runs), `oars`,
-   * and `slip` (truthy: the ship stands on a yard's slip at x, z, heading h, out of the water).
+   * and `slip` (truthy: the ship stands on a yard's slip at x, z, heading h, out of the water). An airship adds
+   * `alt` (its height over the waterline, from air.altOf — the shown height eases toward it) and `airFit` (the
+   * envelope is bent on: the balloon is drawn over the ship).
    */
   function set(s, t) {
     if (seenAnchors !== ship.anchors) rig();
@@ -290,6 +324,11 @@ export function createWorldShip(kit, sea, { quality = 'alta', seed = 0, design: 
     const { x, z, h } = st;
     const dt = M.last == null || t - M.last > 1 || t < M.last ? null : t - M.last;
     M.last = t;
+    // the airship's height: the shown altitude eases toward the state's (the climb is gradual to the eye, as the
+    // sea's heave is); a ship on the slip is on the ground, whatever the state says
+    const altT = st.slip ? 0 : (st.alt ?? 0);
+    if (dt == null) M.alt = altT; else M.alt += (altT - M.alt) * (1 - Math.exp(-dt * 1.5));
+    if (envelope) envelope.visible = Boolean(st.airFit);
     const bx = -Math.sin(h), bz = -Math.cos(h), rx = Math.cos(h), rz = -Math.sin(h);
     if (st.slip) {
       st.sail = 0; st.u = 0; st.heel = 0;
@@ -320,7 +359,7 @@ export function createWorldShip(kit, sea, { quality = 'alta', seed = 0, design: 
         }
         const depth = hb - (M.y + Math.sin(M.p) * fa), rate = (depth - M.depth) / Math.max(dt, 1e-3);
         M.depth = depth;
-        const slam = st.u > 1.2 && depth > 0.04 && rate > 0.3 ? clamp((rate - 0.2) * 0.8 * (st.u / 3.5) * (0.5 + 0.5 * M.swell), 0, 1) : 0;
+        const slam = M.alt > 0.5 ? 0 : st.u > 1.2 && depth > 0.04 && rate > 0.3 ? clamp((rate - 0.2) * 0.8 * (st.u / 3.5) * (0.5 + 0.5 * M.swell), 0, 1) : 0;
         if (slam > 0.05 && M.spray < slam) { M.vp += slam * 0.5 * kk; emitSpray(slam); }
         const dust = clamp((st.u - 2.5) / 4, 0, 1) * clamp((M.swell - 1.2) / 1.5, 0, 1);
         if (dust > 0 && Math.random() < dust * dt * 6) emitSpray(dust * 0.35);
@@ -328,7 +367,7 @@ export function createWorldShip(kit, sea, { quality = 'alta', seed = 0, design: 
       }
       const idle = 1 - clamp(Math.abs(st.u) / 1.5, 0, 1);
       const roll = M.ro - (st.heel ?? 0) + 0.025 * idle * kk * Math.sin(t * 0.55 + 1) + 0.008 * Math.sin(t * 0.9);
-      root.position.set(x, M.y + 0.02 - 0.08 * Math.min(1, Math.abs(st.heel ?? 0) * 2.5), z);
+      root.position.set(x, M.y + 0.02 - 0.08 * Math.min(1, Math.abs(st.heel ?? 0) * 2.5) + M.alt, z);
       root.rotation.set(M.p + 0.01 * idle * Math.sin(t * 0.43), h, roll);
       root.updateMatrixWorld(true);
     }
@@ -357,10 +396,11 @@ export function createWorldShip(kit, sea, { quality = 'alta', seed = 0, design: 
       sl.cloth.step(dt, { wind: wl, lift: lift * hoist, luff: luff * hoist, t, floor: sl.boom ? 0.03 : null }, sl.pin);
     }
     if (pennant) pennant.update(t, local);
-    // the wake: where the stern has been; the propeller's push stirs it even before she gathers way
+    // the wake: where the stern has been; the propeller's push stirs it even before she gathers way. In the air
+    // there is no wake: the stern leaves nothing on the water below.
     const push = st.steaming ? Math.abs(st.throttle ?? 0) : 0;
     const back = len() / 2 + 0.1, sx = x - bx * back, sz = z - bz * back, last = trail[trail.length - 1];
-    if (!st.slip && (!last || Math.hypot(sx - last.x, sz - last.z) > 0.9 || t - last.t > 1.5)) trail.push({ x: sx, z: sz, t, v: Math.max(Math.abs(st.u), push * 2.4), dx: rx, dz: rz, push });
+    if (M.alt < 0.5 && !st.slip && (!last || Math.hypot(sx - last.x, sz - last.z) > 0.9 || t - last.t > 1.5)) trail.push({ x: sx, z: sz, t, v: Math.max(Math.abs(st.u), push * 2.4), dx: rx, dz: rz, push });
     while (trail.length > WN || (trail.length && t - trail[0].t > 16) || (trail.length && trail[0].t > t)) trail.shift();
     return api;
   }
