@@ -1,7 +1,9 @@
 // The shapes of the ordinary life, each a few painted solids made once and drawn instanced (fauna.js): gulls (a body
-// and two wings that flap from the shoulder), shore birds on thin legs, fish (a silver flank and a dark back), flying
-// fish with their long fins, dolphins (a body and a fluke that beats), turtles (a shell, a head, four flippers), crabs,
-// chickens, butterflies, and the small fishing boats of the ports (a hull, a fisherman, a mast with a lateen sail).
+// and two wings that flap from the shoulder), shore birds on thin legs, fish (a dark back, a pale belly, a dorsal fin
+// and a forked tail), flying fish with their long swept fins, dolphins (a body and a fluke that beats), turtles (a
+// shell, a head, four flippers), crabs (with claws), chickens, butterflies (a body with antennae under two-lobed
+// wings), octopuses (a dome and eight arms, on the shallow bottom), and the small fishing boats of the ports (a hull,
+// a fisherman, a mast with a lateen sail).
 // Every shape faces -z, its origin where it is pinned (a wing at its shoulder, a fluke at its root).
 import { painted, M } from './foes-rig.js';
 
@@ -41,11 +43,24 @@ export function faunaShapes(kit, { low = false } = {}) {
       ]),
     },
     fish: {
-      body: painted(kit, [[new T.SphereGeometry(0.1, s(7), 4).scale(0.35, 0.6, 1.6), '#5a7a9a', '#7ab0d8'], [new T.ConeGeometry(0.06, 0.1, 3).rotateX(Math.PI / 2).scale(0.3, 1, 1), '#5a7a9a', '#7ab0d8', M(T, 0, 0, 0.18)]]),
+      body: painted(kit, [
+        [new T.SphereGeometry(0.1, s(7), 4).scale(0.35, 0.6, 1.6), '#5a7a9a', '#7ab0d8'],
+        // a pale belly under the dark back
+        [new T.SphereGeometry(0.1, s(7), 4).scale(0.3, 0.45, 1.4), '#c8d8e8', '#e0ecf4', M(T, 0, -0.03, 0)],
+        // a dorsal fin on the back
+        [new T.ConeGeometry(0.05, 0.1, 3).scale(0.3, 1, 1.4), '#3a5a7a', '#4a6a8a', M(T, 0, 0.07, -0.01)],
+        // a forked tail: two small fins spread apart
+        [new T.ConeGeometry(0.035, 0.09, 3).rotateX(Math.PI / 2).scale(0.25, 1, 1), '#5a7a9a', '#7ab0d8', M(T, 0.03, 0.025, 0.19, 0, 0, -0.5)],
+        [new T.ConeGeometry(0.035, 0.09, 3).rotateX(Math.PI / 2).scale(0.25, 1, 1), '#5a7a9a', '#7ab0d8', M(T, -0.03, -0.025, 0.19, 0, 0, 0.5)],
+      ]),
     },
     flyfish: {
-      body: painted(kit, [[new T.SphereGeometry(0.07, s(7), 4).scale(0.6, 0.6, 2.2), '#3a6a9a', '#5a9ad0'], [new T.ConeGeometry(0.05, 0.1, 3).rotateX(Math.PI / 2).scale(0.3, 1, 1), '#3a6a9a', '#5a9ad0', M(T, 0, 0, 0.2)]]),
-      fins: painted(kit, [[new T.BoxGeometry(0.42, 0.005, 0.1), '#b8d8f0', '#d8f0ff', M(T, 0, 0.02, -0.03)]]),
+      body: painted(kit, [[new T.SphereGeometry(0.07, s(7), 4).scale(0.6, 0.6, 2.2), '#3a6a9a', '#5a9ad0'], [new T.SphereGeometry(0.07, s(7), 4).scale(0.5, 0.45, 2.0), '#b8d8e8', '#d0e8f4', M(T, 0, -0.02, 0)], [new T.ConeGeometry(0.05, 0.1, 3).rotateX(Math.PI / 2).scale(0.3, 1, 1), '#3a6a9a', '#5a9ad0', M(T, 0, 0, 0.2)]]),
+      // the long pectoral fins, swept back and out like a glider's wings
+      fins: painted(kit, [
+        [new T.ConeGeometry(0.06, 0.24, 3).rotateX(Math.PI / 2).scale(1.5, 0.2, 1), '#b8d8f0', '#d8f0ff', M(T, 0.14, 0.02, -0.02, 0, 0.55, 0)],
+        [new T.ConeGeometry(0.06, 0.24, 3).rotateX(Math.PI / 2).scale(1.5, 0.2, 1), '#b8d8f0', '#d8f0ff', M(T, -0.14, 0.02, -0.02, 0, -0.55, 0)],
+      ]),
     },
     dolphin: {
       body: painted(kit, [
@@ -71,6 +86,29 @@ export function faunaShapes(kit, { low = false } = {}) {
         const p = [[new T.SphereGeometry(0.09, s(7), 4).scale(1.3, 0.5, 1), '#d0503a', '#ee6a4a'], [new T.SphereGeometry(0.035, 4, 3), '#d0503a', '#ee6a4a', M(T, 0.12, 0.02, -0.1)], [new T.SphereGeometry(0.035, 4, 3), '#d0503a', '#ee6a4a', M(T, -0.12, 0.02, -0.1)],
           [new T.SphereGeometry(0.012, 4, 3), '#141418', '#141418', M(T, 0.03, 0.06, -0.07)], [new T.SphereGeometry(0.012, 4, 3), '#141418', '#141418', M(T, -0.03, 0.06, -0.07)]];
         for (const sx of [-1, 1]) for (let k = 0; k < 3; k++) p.push([new T.CylinderGeometry(0.008, 0.008, 0.12, 3), '#b8402e', '#d65a40', M(T, sx * 0.13, -0.02, -0.04 + k * 0.05, 0, 0, sx * 1.1)]);
+        // the two front claws: a knuckle and a pale pincer pointing forward
+        for (const sx of [-1, 1]) {
+          p.push([new T.SphereGeometry(0.03, 4, 3), '#d0503a', '#ee6a4a', M(T, sx * 0.1, 0.03, -0.12)]);
+          p.push([new T.ConeGeometry(0.015, 0.05, 4).rotateX(-Math.PI / 2), '#e8e0d0', '#f4ecdc', M(T, sx * 0.1, 0.03, -0.17)]);
+        }
+        return p;
+      })()),
+    },
+    octopus: {
+      body: painted(kit, (() => {
+        const p = [
+          // the mantle: a dome, darker on top, its head under it
+          [new T.SphereGeometry(0.22, s(10), s(6), 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 1.1, 1.15), '#7a4a8a', '#9668a8', M(T, 0, 0.1, 0.05)],
+          [new T.SphereGeometry(0.13, s(8), 5).scale(1, 0.8, 1), '#8a5a9a', '#a878b8', M(T, 0, 0.08, -0.08)],
+          [new T.SphereGeometry(0.03, 4, 3), '#141418', '#141418', M(T, 0.07, 0.16, -0.2)], [new T.SphereGeometry(0.03, 4, 3), '#141418', '#141418', M(T, -0.07, 0.16, -0.2)],
+        ];
+        // eight arms: tapering, hanging from the head and splayed out around the base
+        for (let k = 0; k < 8; k++) {
+          const a = (k / 8) * Math.PI * 2;
+          const arm = new T.CylinderGeometry(0.015, 0.045, 0.5, 4);
+          arm.translate(0, -0.25, 0); // hang down from the origin
+          p.push([arm, '#8a5a9a', '#a878b8', M(T, Math.cos(a) * 0.09, 0.08, -0.05 + Math.sin(a) * 0.09, -Math.sin(a) * 0.5, 0, Math.cos(a) * 0.5)]);
+        }
         return p;
       })()),
     },
@@ -85,6 +123,13 @@ export function faunaShapes(kit, { low = false } = {}) {
       ]),
     },
     butterfly: {
+      // a thin body with a head and two antennae, between the flapping wings
+      body: painted(kit, [
+        [new T.CylinderGeometry(0.008, 0.012, 0.09, 4).rotateX(Math.PI / 2), '#3a3230', '#4a4240', M(T, 0, 0.005, 0.01)],
+        [new T.SphereGeometry(0.012, 4, 3), '#3a3230', '#4a4240', M(T, 0, 0.005, -0.04)],
+        [new T.CylinderGeometry(0.002, 0.002, 0.04, 3), '#3a3230', '#3a3230', M(T, 0.008, 0.02, -0.05, -0.5, 0, -0.4)],
+        [new T.CylinderGeometry(0.002, 0.002, 0.04, 3), '#3a3230', '#3a3230', M(T, -0.008, 0.02, -0.05, -0.5, 0, 0.4)],
+      ]),
       wingR: painted(kit, [[new T.CircleGeometry(0.05, 6).rotateX(-Math.PI / 2).translate(0.05, 0, -0.01), '#f0a030', '#ffb840'], [new T.CircleGeometry(0.035, 5).rotateX(-Math.PI / 2).translate(0.035, 0, 0.04), '#e07020', '#f88830']]),
       wingL: painted(kit, [[new T.CircleGeometry(0.05, 6).rotateX(-Math.PI / 2).translate(-0.05, 0, -0.01), '#f0a030', '#ffb840'], [new T.CircleGeometry(0.035, 5).rotateX(-Math.PI / 2).translate(-0.035, 0, 0.04), '#e07020', '#f88830']]),
     },

@@ -6,7 +6,7 @@
 //   - on the beaches: shore birds that run from one's feet and take off when one comes too close; crabs that scuttle.
 //   - in the water: schools of fish turning under the hull (a flash of their flanks), flying fish that break from the
 //     bow wave and glide, dolphins that come to ride the bow now and then, a whale's back and blow far off, turtles at
-//     the surface near the shore.
+//     the surface near the shore, and octopuses on the shallow bottom.
 //   - on the lands: goats and deer in the wild country (they graze, look up, walk on, and run from people), and in
 //     the towns chickens pecking, a dog or two, cats on their spots; butterflies by day, fireflies at night.
 //   - small fishing boats working round the ports.
@@ -34,6 +34,7 @@ export function createFauna(kit, scene, sea, { quality = 'alta', seed = 0, boat 
     flyfish: herd(S.flyfish, 8, 'flyfish', { shadow: false, ink: false }),
     dolphin: herd(S.dolphin, 4, 'dolphins', { shadow: false }),
     turtle: herd(S.turtle, 6, 'turtles', { caps: { flipper: 24 }, shadow: false }),
+    octopus: herd(S.octopus, 4, 'octopuses', { shadow: false }),
     crab: herd(S.crab, phone ? 8 : 16, 'crabs', { shadow: false, ink: !phone }),
     chicken: herd(S.chicken, phone ? 8 : 14, 'chickens'),
     butterfly: herd(S.butterfly, phone ? 8 : 16, 'butterflies', { shadow: false, ink: false }),
@@ -95,6 +96,7 @@ export function createFauna(kit, scene, sea, { quality = 'alta', seed = 0, boat 
         else if (p < 0.7 * home) for (let i = 0, n = 1 + Math.floor(r() * 3); i < n; i++) out.list.push({ kind: 'crab', hx: x + r() * 3, hz: z + r() * 3, x: 0, z: 0, ph: r() * TAU, run: 0, init: false });
       } else if (dpt > 0.9) {
         if (dpt < 7 && p < 0.07 * home) out.list.push({ kind: 'turtle', hx: x, hz: z, ph: r() * TAU, dir: r() * TAU });
+        else if (dpt < 5 && p < 0.12 * home) out.list.push({ kind: 'octopus', hx: x, hz: z, ph: r() * TAU });
         else if (p < 0.3 * home) out.list.push({ kind: 'school', hx: x, hz: z, ph: r() * TAU, n: 8 + Math.floor(r() * 8), seed: r() });
       }
     }
@@ -205,6 +207,7 @@ export function createFauna(kit, scene, sea, { quality = 'alta', seed = 0, boat 
           const u = t * 0.6 + a.ph + i * 2.1, x = a.hx + Math.sin(u) * 2.5 + Math.sin(u * 2.3) * 0.8, z = a.hz + Math.cos(u * 0.8) * 2.5, y = (groundY(x, z) ?? lv) + 0.7 + Math.sin(u * 3.1) * 0.4;
           const fl = Math.sin(t * 22 + i) * 1.1;
           e.set(0, u, 0); q.setFromEuler(e); v.set(x, y, z); m4.compose(v, q, s3.set(1.4, 1.4, 1.4));
+          H.butterfly.put('body', m4, white);
           H.butterfly.put('wingR', w4.copy(m4).multiply(t4.makeRotationZ(fl)), white);
           H.butterfly.put('wingL', w4.copy(m4).multiply(t4.makeRotationZ(-fl)), white);
           animals++;
@@ -232,6 +235,18 @@ export function createFauna(kit, scene, sea, { quality = 'alta', seed = 0, boat 
           w4.copy(m4).multiply(t4.makeTranslation(sx * 0.3, -0.02, fz)).multiply(t4.makeRotationY(sx > 0 ? st * 0.5 * k : Math.PI - st * 0.5 * k));
           H.turtle.put('flipper', w4, white);
         }
+        animals++;
+        continue;
+      }
+      if (a.kind === 'octopus') {
+        if (d > 60) continue;
+        // on the shallow bottom: it creeps a little, rocks gently, and keeps its arms on the sand
+        if (lv - terrainY(a.hx, a.hz) < 0.9 || lv - terrainY(a.hx, a.hz) > 5) continue;
+        const u = t * 0.3 + a.ph, x = a.hx + Math.sin(u) * 1.5, z = a.hz + Math.cos(u * 0.7) * 1.5;
+        const yaw = Math.atan2(-0.45 * Math.cos(u), 0.315 * Math.sin(u * 0.7));
+        e.set(Math.sin(t * 1.2 + a.ph) * 0.05, yaw, Math.cos(t * 0.9 + a.ph) * 0.05); q.setFromEuler(e);
+        v.set(x, terrainY(x, z) + 0.42, z);
+        H.octopus.put('body', m4.compose(v, q, s3.set(1, 1, 1)), white);
         animals++;
         continue;
       }
