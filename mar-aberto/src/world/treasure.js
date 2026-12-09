@@ -124,25 +124,9 @@ export function lootFor(state, site) {
   return out;
 }
 
-/** What a dungeon chamber's cache holds, from the sea's seed, the place and the chamber: a few coins and, half the time,
- * one common thing — never a piece of the story or a map. The same for the same sea in the same state. */
-const CACHE_COINS = [[6, 14], [12, 26], [20, 44], [36, 72]];
-const CACHE_ITEMS = ['plank', 'cloth', 'rope', 'stone'];
-export function cacheLootFor(state, site, roomI) {
-  const r = rng(hash(`${state.seed}:cache:${site.id}:${roomI}`));
-  const tier = clamp(site.tier, 0, 3), [lo, hi] = CACHE_COINS[tier];
-  const out = { coins: Math.round((lo + r() * (hi - lo)) / 5) * 5, items: {}, piece: 0, map: null };
-  if (r() < 0.5) { const item = CACHE_ITEMS[Math.floor(r() * CACHE_ITEMS.length)]; out.items[item] = 1; }
-  return out;
-}
-
-/**
- * Writes a find into the journal: where and what it was, and which puzzle guarded it, when one did. `puzzle` is the kind
- * guarding this find, passed by the opener — a dungeon's cache shares its place's puzzle without being guarded by it,
- * so the site's own puzzle is not read here.
- */
-function note(s, seat, site, loot, t, puzzle) {
-  (s.finds ??= []).push({ t: Math.round((t ?? 0) * 10) / 10, seat, site: site.id, kind: site.kind, ...(puzzle ? { puzzle } : {}), coins: loot.coins, items: { ...loot.items }, ...(loot.piece ? { piece: loot.piece } : {}), ...(loot.map ? { map: loot.map } : {}) });
+/** Writes a find into the journal. */
+function note(s, seat, site, kind, loot, t) {
+  (s.finds ??= []).push({ t: Math.round((t ?? 0) * 10) / 10, seat, site, kind, coins: loot.coins, items: { ...loot.items }, ...(loot.piece ? { piece: loot.piece } : {}), ...(loot.map ? { map: loot.map } : {}) });
   while (s.finds.length > MAX_FINDS) s.finds.shift();
 }
 /** A clue into the two's hands; `dup` if they have it, `many` if they hold too many. */
@@ -165,7 +149,8 @@ export function grant(s, seat, loot, site, t, puzzle) {
   give(s.inv[seat], loot.items);
   if (loot.piece && !s.story.includes(loot.piece)) { s.story.push(loot.piece); s.story.sort((a, b) => a - b); }
   if (loot.map) holdClue(s, loot.map, site.kind === 'bottle' ? 'bottle' : 'map', t);
-  note(s, seat, site, loot, t, puzzle);
+  note(s, seat, site.id, site.kind, loot, t);
+  if (puzzle) s.finds[s.finds.length - 1].puzzle = puzzle;
 }
 
 // ---- digging -------------------------------------------------------------------------------------------------------
