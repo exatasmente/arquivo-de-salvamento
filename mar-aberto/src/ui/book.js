@@ -215,21 +215,24 @@ export function createBook(c) {
       void room;
     }
     const st = c.state().stations ?? [];
-    const noStation = rc.at && !st.some((s) => s.kind === rc.at);
+    // The station the book was opened at counts too: a galley stove is a fire, and it is no station of the state.
+    const noStation = rc.at && !st.some((s) => s.kind === rc.at) && B.station?.kind !== rc.at;
     return { miss, max: noStation ? 0 : max, tool, free, noStation };
   }
   function craft(rc, n) {
     const s = recipeState(rc);
     if (s.tool) { say('Você já tem.'); return; }
     if (s.max < 1) { say(Object.keys(s.miss).length ? 'Falta material.' : 'Não cabe na mochila.'); return; }
-    const k = Math.max(1, Math.min(n, s.max)), res = c.send({ k: 'craft', recipe: rc.id, n: k });
+    // From the galley the sea is told so, with where I stand: the stove is a fire aboard, not a station of the state.
+    const atGalley = B.station?.id === 'galley' ? { galley: true, at: [c.me().x, c.me().z] } : {};
+    const k = Math.max(1, Math.min(n, s.max)), res = c.send({ k: 'craft', recipe: rc.id, n: k, ...atGalley });
     if (!res.ok) { say(cap1(WHY[res.error] ?? 'não deu')); return; }
     c.sound('bloco'); const [ok, on] = Object.entries(rc.out)[0]; say(`Feito: ${on * k} ${nameOf(ok)}.`);
   }
   function drawMake(g, ui, r) {
     const t = T(), phone = ui.phone, upright = r.upright;
     const at = B.station?.kind ?? null;
-    const sets = [{ id: null, label: 'À mão' }]; if (at) sets.push({ id: at, label: cap1(STATIONS[at] ?? at) });
+    const sets = [{ id: null, label: 'À mão' }]; if (at) sets.push({ id: at, label: B.station?.id === 'galley' ? 'Cozinha' : cap1(STATIONS[at] ?? at) });
     if (B.makeSet === undefined || !sets.some((x) => x.id === B.makeSet)) B.makeSet = at ?? null;
     // the chips: by hand, and the station opened at
     let cx = r.x; const chy = r.y + 4;
@@ -398,7 +401,7 @@ export function createBook(c) {
     if (B.tab === 'table' && !c.explore().table.open) B.tab = 'pack';
     if (B.other && B.other !== 'peer' && !c.reach().includes(B.other)) B.other = null;
     if (B.other === 'peer' && !c.peerNear()) B.other = null;
-    const title = B.tab === 'pack' && B.other ? (B.other === 'peer' ? 'Dar' : OTHER[B.other]) : B.tab === 'make' && B.station ? cap1(STATIONS[B.station.kind]) : TITLE[B.tab];
+    const title = B.tab === 'pack' && B.other ? (B.other === 'peer' ? 'Dar' : OTHER[B.other]) : B.tab === 'make' && B.station ? (B.station.id === 'galley' ? 'Cozinha' : cap1(STATIONS[B.station.kind])) : TITLE[B.tab];
     // at the yard its book comes first; an upright phone keeps only it and the pack (the rest wait for the book to close)
     const modal = B.tab === 'board' || B.tab === 'table' || B.tab === 'clue';
     const tabs = modal ? [] : B.yard ? [{ id: 'yard', label: 'Estaleiro' }, ...TABS.filter((x) => !(ui.phone && ui.portrait) || x.id === 'pack')] : TABS;

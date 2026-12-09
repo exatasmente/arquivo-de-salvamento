@@ -1246,6 +1246,15 @@ export async function boot() {
     if (s.kind === 'post') return { kind: 'info', label: STATIONS[s.kind] ?? 'estação', stn: s, verb2: back };
     return { kind: 'make', label: `${STATIONS[s.kind] ?? 'estação'}: fazer`, stn: s, verb2: back };
   }
+  /** The galley aboard, when I stand by it: its stove is the ship's fire, so the book opens on the fire recipes. */
+  function galleyCtx() {
+    if (!G.aboard || G.inDin || !boatObj?.nav?.furniture) return null;
+    const f = boatObj.nav.furniture.find((q) => q.kind === 'galley');
+    if (!f) return null;
+    const at = boatObj.toWorld([(f.x0 + f.x1) / 2, (f.y0 + f.y1) / 2, (f.z0 + f.z1) / 2]);
+    if (Math.hypot(at[0] - me.pos[0], at[2] - me.pos[2]) > 2.5 || Math.abs(at[1] - me.pos[1]) > 2) return null;
+    return { kind: 'make', label: 'cozinha: fazer', stn: { kind: 'fire', id: 'galley' }, at };
+  }
   /** What the use key does now: { kind, label, ... } or null. */
   function context() {
     if (!world || !boatObj || !G.state) return null;
@@ -1271,7 +1280,7 @@ export async function boot() {
     if (G.aboard) {
       const hp = helmAt();
       if (helmNear()) return { kind: 'helm', label: 'pegar o timão' };
-      if (!onOpenDeck()) return null;
+      if (!onOpenDeck()) return galleyCtx();
       if (dn) return { kind: 'enterDin', label: 'entrar no bote' };
       const to = landing();
       // Looking towards the pier it is "desembarcar"; looking out to the water, with a rod, it is "pescar".
@@ -1568,7 +1577,7 @@ export async function boot() {
         if (c.stn) return { word: c.verb2 ? `${w} · ${document.body.classList.contains('touch') ? 'segure' : 'Q'}: pegar de volta` : w, at: stationAt(c.stn), radius: 1.0, target: { station: c.stn.id } };
         return { word: w, at: c.node ? nodeAtPos(c.node) : frontOfEye(), radius: 0.9, target: c.node ? { node: c.node.id } : null };
       }
-      case 'make': return { word: `${STATIONS[c.stn.kind] ?? 'estação'} · fazer${c.verb2 ? ` · ${document.body.classList.contains('touch') ? 'segure' : 'Q'}: pegar de volta` : ''}`, at: stationAt(c.stn), radius: 1.0, target: { station: c.stn.id } };
+      case 'make': { const nm = c.stn.id === 'galley' ? 'cozinha' : (STATIONS[c.stn.kind] ?? 'estação'); return { word: `${nm} · fazer${c.verb2 ? ` · ${document.body.classList.contains('touch') ? 'segure' : 'Q'}: pegar de volta` : ''}`, at: c.at ?? stationAt(c.stn), radius: 1.0, target: c.stn.id === 'galley' ? null : { station: c.stn.id } }; }
       case 'station': return { word: 'estaleiro · ver', at: stationAt(c.stn), radius: 1.5, target: { station: c.stn.id } };
       case 'haul': return { word: 'estaleiro · puxar o barco', at: stationAt(c.stn), radius: 1.5, target: { station: c.stn.id } };
       case 'shipPanel': return { word: G.mode === 'ship' ? (G.modeText || 'navio · pôr') : 'navio · trabalhar nele', at: c.stn ? stationAt(c.stn) : frontOfEye(), radius: 1.5, target: c.stn ? { station: c.stn.id } : null };

@@ -11,6 +11,8 @@ import * as air from './air.js';
 import * as events from './events.js';
 import { forward } from './island.js';
 import { ITEMS, RECIPE_BY_ID, ROOM_COST, START, CARRY, HOLD, STASH, countIn, has, take, give } from './craft.js';
+import { atOf } from './fightbase.js';
+import { aboardAt } from './health.js';
 import { NODE_KINDS, nodeById, yieldOf, isBack } from './nodes.js';
 import { VALUE, PURSE, MAX_CARGO, BOARD_EVERY, portOf, canFound, islandAt, atPort, pierHead, PORT_REACH, portYard, offerOf, cargoIn, settle, enrich, quote, goodsOf, capOf, routeKey } from './trade.js';
 
@@ -456,7 +458,10 @@ export function apply(state, seat, op) {
       const r = RECIPE_BY_ID[op.recipe];
       if (!r) return no('recipe');
       const n = Number.isInteger(op.n) && op.n > 0 && op.n <= 20 ? op.n : 1;
-      if (r.at && !s.stations.some((st) => st.kind === r.at)) return no('station');
+      // A galley stove is a fire: aboard, by the galley, the fire recipes are made there. The page only sends
+      // `galley` from the galley, and the sea checks the sitter is aboard; it cannot check which piece of
+      // furniture the cook stands by, no more than it checks where by a bench one stands.
+      if (r.at && !s.stations.some((st) => st.kind === r.at) && !(r.at === 'fire' && op.galley && aboardAt(s, atOf(op)))) return no('station');
       const inv = s.inv[seat], cost = {}, out = {};
       for (const k in r.in) cost[k] = r.in[k] * n;
       for (const k in r.out) out[k] = r.out[k] * n;

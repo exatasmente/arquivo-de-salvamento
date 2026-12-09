@@ -36,7 +36,7 @@ export function createFight(env) {
     remote: new Map(),             // foes the other page keeps: id -> { id, x, z, h, m, u, at, def }
     defs: [], defsAt: -9, defsKey: '',
     flinch: 0, flash: 0, hpShow: [0, 0], hpSeen: null, wasDown: false, downDrop: 0, downRoll: 0, restSig: '', liftSince: null, liftSent: 0, lastWake: 0,
-    strikeN: 0, strikeThrow: false, hurtN: 0, swingT: 9, gun: null, gunLast: {}, held: null, heldKind: '', sitting: false, sitAt: 0,
+    strikeN: 0, strikeThrow: false, hurtN: 0, swingT: 9, gun: null, gunLast: {}, held: null, heldKind: '', sitting: false, sitAt: 0, sleeping: false, sleepAt: 0,
     sunkSeen: false, banner: null, towSeen: null, arrivedSent: 0, tierSeen: 0, tierAt: 0, signs: [], tug: null, wreckMark: null,
     deaths: [], lastShipHit: 0, cosVolley: new Map(), msgAt: {}, coins: 0, peerSeen: { strike: 0, hurt: 0 },
   };
@@ -63,7 +63,7 @@ export function createFight(env) {
 
   function enterDown() {
     sound('cai', 0.8); F.banner = { kind: 'down', t: performance.now() };
-    F.gun = null; F.sitting = false; G.useHeld = false;
+    F.gun = null; F.sitting = false; F.sleeping = false; G.useHeld = false;
     if (G.fish) env.endFish?.();
     env.endWork?.();
     toast(env.peerOnline() ? 'Você desmaiou. A outra pessoa pode levantar você ficando ao lado.' : 'Você desmaiou. Daqui a pouco você acorda.');
@@ -425,6 +425,26 @@ export function createFight(env) {
   }
 
   // ---------- the contexts the use key answers ------------------------------------------------------------------------
+
+  /** A piece of the ship's furniture in the world: its centre, or null when this ship has none. */
+  function furnitureAt(kind) {
+    const b = world.boat?.();
+    const f = b?.nav?.furniture?.find((q) => q.kind === kind);
+    if (!f || !b.toWorld) return null;
+    return b.toWorld([(f.x0 + f.x1) / 2, (f.y0 + f.y1) / 2, (f.z0 + f.z1) / 2]);
+  }
+  /** The galley stove aboard, when I stand by it; the bunk, when I stand by it. */
+  function galleyNear() {
+    if (!G.aboard || G.inDin || G.swim) return null;
+    const at = furnitureAt('galley');
+    return at && Math.hypot(at[0] - me.pos[0], at[2] - me.pos[2]) < 2.5 && Math.abs(at[1] - me.pos[1]) < 2 ? at : null;
+  }
+  function bunkNear() {
+    if (!G.aboard || G.inDin || G.swim) return null;
+    const at = furnitureAt('bunk');
+    return at && Math.hypot(at[0] - me.pos[0], at[2] - me.pos[2]) < 2.5 && Math.abs(at[1] - me.pos[1]) < 2 ? at : null;
+  }
+
   function yardHere() { const st = state(); return yardAt(st, me.pos[0], me.pos[2], R.YARD_NEAR) ?? yardAt(st, G.boat.x, G.boat.z, R.YARD_MEND); }
   function context() {
     const st = state(); if (!st) return null;
@@ -445,6 +465,11 @@ export function createFight(env) {
     if (y && !st.tow && !st.boat.helm && !st.boat.under) return { kind: 'fight', act: 'mendYard', yard: y, label: 'estaleiro · consertar o casco (de graça)' };
     const fire = !G.aboard && hpOf(seat(), clock()) < 0.999 ? st.stations.find((s) => s.kind === 'fire' && Math.hypot(wrapDx(s.x - me.pos[0]), s.z - me.pos[2]) < 5) : null;
     if (fire && !G.swim) return F.sitting ? { kind: 'fight', act: 'stand', label: 'fogo · levantar' } : { kind: 'fight', act: 'sit', label: 'fogo · sentar e descansar' };
+    // Aboard: the galley stove is the ship's fire to sit by, and a bunk is a bed to sleep in.
+    if (hpOf(seat(), clock()) < 0.999) {
+      if (galleyNear()) return F.sitting ? { kind: 'fight', act: 'stand', label: 'cozinha · levantar' } : { kind: 'fight', act: 'sit', label: 'cozinha · sentar e descansar' };
+      if (bunkNear()) return F.sleeping ? { kind: 'fight', act: 'wake', label: 'beliche · levantar' } : { kind: 'fight', act: 'sleep', label: 'beliche · dormir' };
+    }
     return null;
   }
   function use(c) {
@@ -456,8 +481,10 @@ export function createFight(env) {
       case 'refloat': { const had = st.wreck?.design; const r = send({ k: 'refloat', yard: c.yard.id }, myPos()); if (r.ok) { sound('porta', 0.7); F.banner = null; toast(had && !state().wreck?.design ? 'O navio voltou à água, como era.' : state().wreck?.design ? 'O primeiro barco foi posto na água de graça. O navio antigo espera na carreira: depois dá para erguê-lo.' : 'O primeiro barco foi posto na água, de graça.'); } else toast({ where: 'Chegue perto do estaleiro.', far: 'Chegue perto do estaleiro.', yard: 'Aqui não há estaleiro.', 'no-yard': 'Este porto é pequeno demais para ter estaleiro.', shallow: 'Falta água diante do estaleiro.' }[r.error] ?? 'Não deu.'); break; }
       case 'raise': { const r = send({ k: 'raise' }); if (r.ok) { sound('porta', 0.7); toast('O navio antigo subiu para a carreira.'); } else toast({ need: 'Falta material para erguer o navio (40% do custo).', slip: 'O barco precisa estar na carreira.', wreck: 'Não há navio para erguer.' }[r.error] ?? 'Não deu.'); break; }
       case 'mendYard': { const r = send({ k: 'mend', yard: c.yard.id }, myPos()); if (r.ok) { sound('tabua', 0.8); toast('Casco novo em folha.'); } else toast({ far: 'O navio está longe do estaleiro: ancore perto.', enough: 'O casco já está inteiro.', 'no-yard': 'Aqui não há estaleiro.', yard: 'Aqui não há estaleiro.' }[r.error] ?? 'Não deu.'); break; }
-      case 'sit': F.sitting = true; F.sitAt = 0; break;
+      case 'sit': F.sitting = true; F.sleeping = false; F.sitAt = 0; break;
       case 'stand': F.sitting = false; break;
+      case 'sleep': F.sleeping = true; F.sitting = false; F.sleepAt = 0; break;
+      case 'wake': F.sleeping = false; break;
       default: break;
     }
   }
@@ -531,10 +558,15 @@ export function createFight(env) {
     F.restSig = JSON.stringify(st.rest?.[seat()] ?? null);
     const goal = down ? 1 : 0; F.downDrop += (goal - F.downDrop) * (1 - Math.exp(-dt * 4));
     if (down) downTick(t); else if (otherDown()) liftTick(t); else F.liftSince = null;
-    // sitting by the fire: a rest every few seconds, until one moves or is well
+    // sitting by the fire, or by the galley stove aboard: a rest every few seconds, until one moves or is well
     if (F.sitting) {
-      if (G.moving || down || hpOf(seat(), t) >= 0.999 || G.aboard) { if (hpOf(seat(), t) >= 0.999) toast('Descansado.'); F.sitting = false; }
+      if (G.moving || down || hpOf(seat(), t) >= 0.999 || (G.aboard && !galleyNear())) { if (hpOf(seat(), t) >= 0.999) toast('Descansado.'); F.sitting = false; }
       else if (t - F.sitAt >= R.SIT_EVERY + 0.1) { F.sitAt = t; const r = send({ k: 'sit' }, myPos()); if (!r.ok && r.error === 'fire') F.sitting = false; }
+    }
+    // sleeping in a bunk aboard: a better rest every few seconds, until one moves or is well
+    if (F.sleeping) {
+      if (G.moving || down || hpOf(seat(), t) >= 0.999 || !G.aboard || !bunkNear()) { if (hpOf(seat(), t) >= 0.999) toast('Descansado.'); F.sleeping = false; }
+      else if (t - F.sleepAt >= R.SLEEP_EVERY + 0.1) { F.sleepAt = t; const r = send({ k: 'sleep' }, myPos()); if (!r.ok && r.error === 'aboard') F.sleeping = false; }
     }
     if (F.gun) { if (down || !G.aboard || G.helm || hullState() === 'sunk') F.gun = null; else gunClamp(); }
     if (G.fly) F.gun = null;
@@ -562,13 +594,13 @@ export function createFight(env) {
       tow: st.tow ? { phase: F._tow?.phase ?? 'coming', left: Math.max(0, Math.ceil(st.tow.t1 - t)), port: st.tow.port === 0 ? 'casa' : portOf(st, st.tow.port)?.name ?? 'o porto' } : null,
       banner: F.banner ? { kind: F.banner.kind, a: q(clamp(1 - (performance.now() - F.banner.t) / (F.banner.kind === 'sunk' ? 14000 : 6000), 0, 1), 0.1), key: G.touchAim ? 'o botão da asa' : 'L' } : null,
       gun: F.gun ? { name: R.ARMS[F.gun.weapon].name, ready: q(1 - clamp(readiness(F.gun.weapon, F.gun.n, t) / R.ARMS[F.gun.weapon].every, 0, 1), 0.05), ammo: F.gun.weapon === 'cannon' ? (st.free ? 99 : st.hold.shot ?? 0) : null, weapon: F.gun.weapon } : null,
-      signs: F.signs.map((s) => ({ label: s.label, dir: s.dir, m: s.m, rel: s.rel })), sitting: F.sitting,
+      signs: F.signs.map((s) => ({ label: s.label, dir: s.dir, m: s.m, rel: s.rel })), sitting: F.sitting || F.sleeping,
       wreck: st.wreck && hs === 'sunk' ? { x: st.wreck.x, z: st.wreck.z } : null,
     };
   }
   // The pose bits of a fight: what is in the hand, a strike, a flinch, kneeling to lift; and mode 4 when down.
   function flags() {
-    const k = F.gun ? 'gun' : F.sitting ? 'sit' : armNow(), code = k ? HOLD_CODE[k] : 0;
+    const k = F.gun ? 'gun' : (F.sitting || F.sleeping) ? 'sit' : armNow(), code = k ? HOLD_CODE[k] : 0;
     return (code << 22) | (F.strikeN << 25) | ((F.strikeThrow ? 1 : 0) << 27) | (F.hurtN << 28) | ((otherDown() && near() != null && near() <= R.BESIDE ? 1 : 0) << 30);
   }
   const mode = () => (isDown() ? 4 : null);
