@@ -1,7 +1,8 @@
 // Puzzles for two: the rooms of the ruins, caves, shrines, standing stones and towers. Each is a small plan in the
 // place's own frame (parts with positions and what they do), a state per part kept in `state.sites[id].puz`, ops to act on
 // a part, and a pure `solved`. Every one can be done by one person alone, slower, and is made so that it always can be:
-// the tests solve every one of several seas with `solutionOps`. Solved stays solved; the reward is the room's chest.
+// the tests solve every one of several seas with `solutionOps`. Solved stays solved; the reward is the room's chest,
+// and the chest surely holds the kind's own thing (treasure.js's PUZZLE_REWARD), written in the journal with the kind.
 import { rng, seaCache, wrapDx } from './island.js';
 import { siteById, hash, toWorld, toLocal } from './sites.js';
 
@@ -306,7 +307,12 @@ const ACT = {
   symbols: {
     turn(plan, puz, seat, op, part) {
       if (part.type !== 'dial') return 'part';
-      puz.parts[part.id] = Number.isInteger(op.to) && op.to >= 0 && op.to < plan.symbols ? op.to : (puz.parts[part.id] + 1) % plan.symbols;
+      // A dial is turned one step on, or set straight to a sign — but a sign that is not on the dial is refused, not
+      // quietly read as one step on.
+      if (op.to !== null && op.to !== undefined) {
+        if (!Number.isInteger(op.to) || op.to < 0 || op.to >= plan.symbols) return 'to';
+        puz.parts[part.id] = op.to;
+      } else puz.parts[part.id] = (puz.parts[part.id] + 1) % plan.symbols;
     },
   },
 };

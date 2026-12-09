@@ -15,7 +15,7 @@ export * from './sites.js';
 export { PUZZLE_KINDS, LAPSE, BODY, GLYPHS, puzzleOf, partOf, puzOf, startOf, solved, activeAt, doorOpen, loadOf, beamOf, inscriptionAt, shownTo, solutionOps } from './puzzles.js';
 export { POINTS, STARTING, TABLE_REACH, LINES, ADJ, pointXY, newTable, onBoard, totalOf, millAt, phaseOf, movesOf, takesOf, winnerOf, keeperMove } from './tavern.js';
 export { QUEST_KINDS, MAX_LOG, questsOf, questOf, placeQuestsOf, progressOf, questLog } from './quests.js';
-export { STORY, storyLog, lootFor, clueOf, clueSpot, bearingWord, warmth, PACE, DIG, MAX_CLUES } from './treasure.js';
+export { STORY, storyLog, lootFor, PUZZLE_REWARD, clueOf, clueSpot, bearingWord, warmth, PACE, DIG, MAX_CLUES } from './treasure.js';
 
 const num = (v) => typeof v === 'number' && Number.isFinite(v);
 const pos = (a) => Array.isArray(a) && a.length === 2 && a.every(num) && Math.abs(a[0]) < 62000 && Math.abs(a[1]) < 12000;
@@ -63,7 +63,7 @@ const ACTS = {
     // beaten. With no fighting in the sea (nothing of the foes' state) these are only old places.
     if (s.foes !== undefined && !mine.cleared && guarded(s, site, op.t)) return 'locked';
     if (site.shallow) { const d = depthAt(op.at[0], op.at[1]); if (!(d >= DIVE.min && d <= DIVE.max)) return 'water'; }
-    const why = treasure.grant(s, seat, treasure.lootFor(s, site), site, op.t);
+    const why = treasure.grant(s, seat, treasure.lootFor(s, site), site, op.t, site.puzzle);
     if (why) return why;
     mine.seen = 1; mine.taken = r1(op.t);
     // A dungeon's chest is its clearing: the place is done, and the journal keeps how many of its caches were taken.

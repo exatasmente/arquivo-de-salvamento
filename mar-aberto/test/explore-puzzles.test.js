@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { createIsland, apply } from '../src/world/rules.js';
 import { useSea, islands } from '../src/world/island.js';
 import {
-  sitesOf, puzzleOf, partOf, startOf, solved, solutionOps, activeAt, doorOpen, loadOf, beamOf, inscriptionAt, shownTo, toWorld, PUZZLE_KINDS, LAPSE, BODY, GLYPHS,
+  sitesOf, puzzleOf, partOf, startOf, solved, solutionOps, activeAt, doorOpen, loadOf, beamOf, inscriptionAt, shownTo, toWorld, PUZZLE_KINDS, PUZZLE_REWARD, LAPSE, BODY, GLYPHS,
 } from '../src/world/explore.js';
 
 const must = (r) => { assert.equal(r.ok, true, r.error); return r.state; };
@@ -176,8 +176,44 @@ test('symbols: each room sees only its own signs; the dials of one must show wha
   assert.equal(s.sites[site.id].puz.parts[dialsA[0].id], (startOf(plan).parts[dialsA[0].id] + 1) % plan.symbols);
   s = must(apply(s, 'a', op(site, dialsA[0], 'turn', { to: 2, t: 6 })));
   assert.equal(s.sites[site.id].puz.parts[dialsA[0].id], 2);
-  assert.equal(apply(s, 'a', op(site, dialsA[0], 'turn', { to: 99, t: 7 })).ok, true, 'a number out of the dial just goes on one');
+  // A sign that is not on the dial is refused, not quietly read as one step on — and changes nothing.
+  const was = s.sites[site.id].puz.parts[dialsA[0].id];
+  assert.equal(apply(s, 'a', op(site, dialsA[0], 'turn', { to: 99, t: 7 })).error, 'to');
+  assert.equal(apply(s, 'a', op(site, dialsA[0], 'turn', { to: 2.5, t: 7 })).error, 'to');
+  assert.equal(apply(s, 'a', op(site, dialsA[0], 'turn', { to: -1, t: 7 })).error, 'to');
+  assert.equal(s.sites[site.id].puz.parts[dialsA[0].id], was);
   assert.equal(apply(s, 'a', op(site, dispA[0], 'turn', { t: 7 })).error, 'part');
+});
+
+test('a puzzle chest holds its own kind\'s reward, and the journal says which puzzle it was', () => {
+  const seen = {};
+  for (const id of SEAS) {
+    const base = fresh(id);
+    for (const site of puzzles()) {
+      const plan = puzzleOf(site);
+      seen[plan.kind] = (seen[plan.kind] ?? 0) + 1;
+      const open = (sea) => {
+        let s = play(structuredClone(sea), solutionOps(site, 'two'));
+        delete s.foes;   // (a guard of the room, if there is one, is the fighting rules' to deal with)
+        return must(apply(s, 'a', { k: 'site', act: 'open', id: site.id, at: [site.x, site.z], t: 5001 }));
+      };
+      const s = open(base), find = s.finds.at(-1);
+      assert.equal(find.site, site.id);
+      assert.equal(find.puzzle, plan.kind, `${site.id}: the journal says which puzzle guarded the chest`);
+      assert.ok((find.items[PUZZLE_REWARD[plan.kind]] ?? 0) >= 1, `${site.id} ${plan.kind}: the chest holds its own thing`);
+      // The same sea opened again gives the same loot: the reward is deterministic.
+      assert.deepEqual(open(base).finds.at(-1), find);
+    }
+  }
+  for (const k of Object.keys(PUZZLE_KINDS)) assert.ok(seen[k] >= 5, `${k}: ${seen[k]} rooms in five seas`);
+  // A chest with no puzzle carries no puzzle in the journal.
+  const base = fresh('abcdefgh');
+  const plain = islands().flatMap((i) => sitesOf(i.id)).find((p) => !p.puzzle && p.acts.includes('open') && p.kind === 'camp');
+  let s = structuredClone(base);
+  delete s.foes;
+  s = must(apply(s, 'a', { k: 'site', act: 'open', id: plain.id, at: [plain.x, plain.z], t: 5001 }));
+  assert.equal(s.finds.at(-1).site, plain.id);
+  assert.equal(s.finds.at(-1).puzzle, undefined);
 });
 
 test('a puzzle op refuses what it cannot do, with a short word, and changes nothing', () => {

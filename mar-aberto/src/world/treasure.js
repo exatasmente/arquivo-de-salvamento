@@ -89,13 +89,18 @@ function targets(state, site, within = 6000) {
 const COINS = [[8, 20], [24, 60], [60, 150], [140, 320]];
 const RARE = [['pearl', 'amber', 'silver'], ['pearl', 'amber', 'silver', 'lens'], ['silver', 'lens', 'hardwood', 'idol', 'amber', 'pearl'], ['idol', 'lens', 'hardwood', 'silver', 'pearl']];
 const RARE_CHANCE = [0.15, 0.35, 0.6, 0.85], PIECE_CHANCE = [0.25, 0.4, 0.55, 0.65], MAP_CHANCE = [0, 0.3, 0.35, 0.3];
+/**
+ * The thing a puzzle room's chest surely holds, by the kind of puzzle that guards it: the stone idol of the plates,
+ * the hard wood of the levers, the old lens of the mirrors, the silver of the weights, the pearl of the sea's signs.
+ */
+export const PUZZLE_REWARD = { plates: 'idol', levers: 'hardwood', mirrors: 'lens', weights: 'silver', symbols: 'pearl' };
 /** How much richer each kind of place's chest is than the plain one, and whether it surely holds a rare thing. */
 const RICH = { buried: { k: 2, rare: 1, piece: 0.25 }, pirate: { k: 1.5, rare: 0.15 }, lair: { k: 1.2 }, wreck: { k: 1.2 }, camp: { k: 0.8 }, ruin: { k: 1.1 }, cave: { k: 1 }, shrine: { k: 1 }, stones: { k: 1 } };
 
 /**
  * What opening a place gives, from the sea's seed, the place and the pieces the two already have: { coins, items,
  * piece (0 when none), map (a buried treasure's id, or null) }. The same for the same sea in the same state. A puzzle's chest is
- * worth one tier more; a bottle holds a map (or, with none left to find, a piece of the story).
+ * worth one tier more, and surely holds the puzzle kind's own thing; a bottle holds a map (or, with none left to find, a piece of the story).
  */
 export function lootFor(state, site) {
   const r = rng(hash(`${state.seed}:loot:${site.id}`));
@@ -115,6 +120,7 @@ export function lootFor(state, site) {
   }
   if (r() < PIECE_CHANCE[tier] + (rich.piece ?? 0)) out.piece = pieceFor(state, site.id);
   if (site.kind !== 'buried' && r() < MAP_CHANCE[tier]) { const to = targets(state, site); if (to.length) out.map = to[Math.floor(r() * Math.min(3, to.length))].id; }
+  if (site.puzzle && PUZZLE_REWARD[site.puzzle]) { const sig = PUZZLE_REWARD[site.puzzle]; out.items[sig] = (out.items[sig] ?? 0) + 1; }
   return out;
 }
 
@@ -145,9 +151,10 @@ export function holdClue(s, buriedId, kind, t) {
 }
 /**
  * Hands a loot to `seat`: coins to the purse, things to their bag, the piece to the story, the map to the clues. 'full' (nothing
- * changed) when the things do not fit the bag, 'many' when the map has no room. `site` and `kind` go in the journal.
+ * changed) when the things do not fit the bag, 'many' when the map has no room. `site` and `kind` go in the journal, and
+ * `puzzle` when the kind given guards this find.
  */
-export function grant(s, seat, loot, site, t) {
+export function grant(s, seat, loot, site, t, puzzle) {
   if (countIn(s.inv[seat]) + countIn(loot.items) > CARRY) return 'full';
   if (loot.map && s.clues.length >= MAX_CLUES && !s.clues.some((c) => c.site === loot.map)) return 'many';
   s.coins += loot.coins;
@@ -155,6 +162,7 @@ export function grant(s, seat, loot, site, t) {
   if (loot.piece && !s.story.includes(loot.piece)) { s.story.push(loot.piece); s.story.sort((a, b) => a - b); }
   if (loot.map) holdClue(s, loot.map, site.kind === 'bottle' ? 'bottle' : 'map', t);
   note(s, seat, site.id, site.kind, loot, t);
+  if (puzzle) s.finds[s.finds.length - 1].puzzle = puzzle;
 }
 
 // ---- digging -------------------------------------------------------------------------------------------------------

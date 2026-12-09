@@ -5,7 +5,7 @@
 //
 //   const ex = createExplore({ G, me, state, seat, clock, send, say, sound, inv, icons, pushTitle, openBook, groundY, tableAt, townNear, ... })
 
-import { sitesNear, siteById, sightedSites, KIND_NAMES, REACH, toWorld, puzzleOf, questLog, questsOf, placeQuestsOf, progressOf, QUEST_KINDS, warmth, clueSpot, bearingWord, storyLog, STORY, MAX_LOG } from '../world/explore.js';
+import { sitesNear, siteById, sightedSites, KIND_NAMES, REACH, toWorld, puzzleOf, questLog, questsOf, placeQuestsOf, progressOf, QUEST_KINDS, PUZZLE_KINDS, warmth, clueSpot, bearingWord, storyLog, STORY, MAX_LOG } from '../world/explore.js';
 import { portOf, portIds, pierHead, atPort } from '../world/trade.js';
 import { islands, wrapDx, forward } from '../world/island.js';
 import { dungeonOf, dungeonCaches, dungeonCacheAt } from '../world/dungeons.js';
@@ -79,6 +79,7 @@ export function createExplore(c) {
       const k = key(f); if (A.findKeys.has(k)) continue;
       A.findKeys.add(k);
       const mine = f.seat === c.seat(), items = listItems(f.items), parts = [];
+      if (f.puzzle) parts.push(PUZZLE_KINDS[f.puzzle]);
       if (f.coins) parts.push(`${f.coins} moedas`);
       parts.push(...items);
       if (f.piece) parts.push(`uma página da história (${STORY[f.piece - 1]?.title ?? f.piece})`);
