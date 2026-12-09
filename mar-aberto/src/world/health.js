@@ -1,8 +1,9 @@
 // A person's health: hurt, down at zero, lifted by the other, or coming to alone after a while; mended by time, food
 // and a fire. Nothing is ever lost by being down.
-import { groundY, SPAWN, islands } from './island.js';
+import { groundY, SPAWN, islands, wrapDx } from './island.js';
 import { ITEMS, take } from './craft.js';
 import { portOf, landingOf, portIds } from './trade.js';
+import { shipOf, STARTER } from './ship.js';
 import { num, round, clamp, other, apart, atOf, complete, lieAtLive } from './fightbase.js';
 
 /** Seconds beside a person who is down that it takes to lift them, and metres that count as beside. */
@@ -14,8 +15,25 @@ export const REGEN = 1 / 900;
 /** What a mouthful gives back. */
 export const FOOD = { meal: 0.35, fish: 0.08, berry: 0.06, coconut: 0.06 };
 export const EAT_EVERY = 2, SIT_EVERY = 6, SIT_GIVES = 0.05, FIRE_REACH = 9;
+/** A bunk mends twice as fast as a fireside, every few seconds like sitting: a proper rest, not a doze. */
+export const SLEEP_EVERY = 6, SLEEP_GIVES = 0.1;
 /** Health a person has on getting up. */
 const LIFTED = 0.5, WOKEN = 0.4;
+
+/**
+ * Whether the point `at` { x, z } lies within the boat's own footprint: aboard the ship. The boat's place is the
+ * ship's middle (the hull is lofted round it), so its length and beam are the footprint, with a metre to spare for
+ * the rail; a ship at the bottom is no place to rest aboard.
+ */
+export function aboardAt(state, at) {
+  const b = state.boat;
+  if (!b || !at || (b.hull ?? 1) <= 0 || state.wreck || state.tow) return false;
+  const { length, beam } = shipOf(b.design ?? STARTER);
+  const dx = wrapDx(at.x - b.x), dz = at.z - b.z, h = b.h ?? 0;
+  const along = Math.abs(-dx * Math.sin(h) - dz * Math.cos(h));
+  const across = Math.abs(dx * Math.cos(h) - dz * Math.sin(h));
+  return along <= length / 2 + 1 && across <= beam / 2 + 1;
+}
 
 /** A seat's health at the clock `t`, 1 … 0 (0 while down). */
 export function healthOf(state, seat, t) {
@@ -87,12 +105,28 @@ export const OPS = {
     if (!num(op.t)) return 't';
     const at = atOf(op);
     if (!at) return 'where';
-    if (!s.stations.some((st) => st.kind === 'fire' && apart(at, st) <= FIRE_REACH)) return 'fire';
+    // By a fire on land, or by the galley stove aboard: the stove is the ship's fire, and the page only offers the
+    // sit beside it. The sea can check aboard, not which piece of furniture the sitter is by.
+    if (!s.stations.some((st) => st.kind === 'fire' && apart(at, st) <= FIRE_REACH) && !aboardAt(s, at)) return 'fire';
     const h = s.health[seat];
     if (op.t - (h.satAt ?? -99) < SIT_EVERY) return 'wait';
     const now = healthOf(s, seat, op.t);
     if (now >= 0.999) return 'well';
     s.health[seat] = { ...h, hp: round(Math.min(1, now + SIT_GIVES), 1000), t: op.t, satAt: round(op.t, 10) };
+    return undefined;
+  },
+  sleep(s, seat, op) {
+    complete(s);
+    if (!num(op.t)) return 't';
+    const at = atOf(op);
+    if (!at) return 'where';
+    // In a bunk aboard: the page only offers it beside a bunk, and the ship's own footprint is what the sea can check.
+    if (!aboardAt(s, at)) return 'aboard';
+    const h = s.health[seat];
+    if (op.t - (h.sleptAt ?? -99) < SLEEP_EVERY) return 'wait';
+    const now = healthOf(s, seat, op.t);
+    if (now >= 0.999) return 'well';
+    s.health[seat] = { ...h, hp: round(Math.min(1, now + SLEEP_GIVES), 1000), t: op.t, sleptAt: round(op.t, 10) };
     return undefined;
   },
   lift(s, seat, op) {

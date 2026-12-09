@@ -4,18 +4,21 @@
 import { STARTERS, STYLES, MAX_LEVELS, MAX_CELLS, REACH, HOME_YARD, useSea, islands, areas, mooringOf, anchorageOf, baseLevel, buildable, groundY, depthAt, keyOf, cellOf, wrapX, wrapDx } from './island.js';
 import { afloat, DINGHY, BOAT } from './sail.js';
 import { STARTER, PARTS, CELL_COST, FUEL_LASTS, flaw, shipOf, costBetween, withEngine } from './ship.js';
-import { PLAN_BY_ID } from './plans.js';
+import { PLAN_BY_ID, compose } from './plans.js';
 import * as explore from './explore.js';
 import * as fight from './fight.js';
 import * as air from './air.js';
+import * as events from './events.js';
 import { forward } from './island.js';
 import { ITEMS, RECIPE_BY_ID, ROOM_COST, START, CARRY, HOLD, STASH, countIn, has, take, give } from './craft.js';
+import { atOf } from './fightbase.js';
+import { aboardAt } from './health.js';
 import { NODE_KINDS, nodeById, yieldOf, isBack } from './nodes.js';
 import { VALUE, PURSE, MAX_CARGO, BOARD_EVERY, portOf, canFound, islandAt, atPort, pierHead, PORT_REACH, portYard, offerOf, cargoIn, settle, enrich, quote, goodsOf, capOf, routeKey } from './trade.js';
 
 export const VERSION = 10;
 // The modules that add state and ops of their own (each: init(), upgrade(s), OPS). An op rules.js does not know is theirs.
-const MORE = [explore, fight, air];
+const MORE = [explore, fight, air, events];
 const MORE_OPS = Object.assign({}, ...MORE.map((m) => m.OPS));
 /** How near the boat the dinghy must be to be lowered from it or hoisted back aboard. */
 export const ALONGSIDE = 9;
@@ -336,6 +339,13 @@ export function apply(state, seat, op) {
         if (!plan) return no('plan');
         if (!pay(costBetween(d, plan.design))) return no('need');
         s.slip.design = structuredClone(plan.design);
+      } else if (op.compose !== undefined) {
+        // A ship mounted from the yard's book: the choice's parameters are composed here, on the rules' side, so
+        // the slip only ever holds a design compose() itself built — what it has more is paid for, as a plan's.
+        if (!op.compose || typeof op.compose !== 'object' || Array.isArray(op.compose)) return no('op');
+        const design = compose(op.compose);
+        if (!pay(costBetween(d, design))) return no('need');
+        s.slip.design = structuredClone(design);
       } else if (op.add) {
         const k = shipKey(op.add.c);
         if (!k || !CELL_COST[op.add.kind] || op.add.c[1] < 0) return no('cell');
@@ -448,7 +458,10 @@ export function apply(state, seat, op) {
       const r = RECIPE_BY_ID[op.recipe];
       if (!r) return no('recipe');
       const n = Number.isInteger(op.n) && op.n > 0 && op.n <= 20 ? op.n : 1;
-      if (r.at && !s.stations.some((st) => st.kind === r.at)) return no('station');
+      // A galley stove is a fire: aboard, by the galley, the fire recipes are made there. The page only sends
+      // `galley` from the galley, and the sea checks the sitter is aboard; it cannot check which piece of
+      // furniture the cook stands by, no more than it checks where by a bench one stands.
+      if (r.at && !s.stations.some((st) => st.kind === r.at) && !(r.at === 'fire' && op.galley && aboardAt(s, atOf(op)))) return no('station');
       const inv = s.inv[seat], cost = {}, out = {};
       for (const k in r.in) cost[k] = r.in[k] * n;
       for (const k in r.out) out[k] = r.out[k] * n;
@@ -609,7 +622,14 @@ export function restOf(state, seat) {
 export function readIsland(d) {
   const s = readOld(d);
   if (!s) return null;
-  if (s.v === VERSION && d.v === VERSION) return s;
+  if (s.v === VERSION && d.v === VERSION) {
+    // Even a sea of this version may lack a module added since it was stored: the modules add what it lacks,
+    // and nothing else changes (the upgrades only fill what is missing).
+    const u = s === d ? structuredClone(s) : s;
+    useSea(u.seed);
+    for (const m of MORE) m.upgrade(u);
+    return u;
+  }
   // Whatever version it came from, the modules add what it lacks.
   const u = s === d ? structuredClone(s) : s;
   useSea(u.seed);

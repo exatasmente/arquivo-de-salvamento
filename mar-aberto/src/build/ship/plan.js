@@ -290,13 +290,17 @@ export function shipPlan(L, sol, houses, holes, anchors = null) {
       if (deep < 0.3) continue;
       // a mast coming down through the room: one side of it kept free to walk past
       const mast = mastAt.find((m) => m.at[2] > za - 0.5 && m.at[2] < zb + 0.5);
+      // the galley stands where it stands clear: its own side first, else the other one. A bulkhead door by the
+      // galley station used to leave the room with a locker and no galley at all.
+      const sideClear = (sd) => clear(za + 0.05, zb - 0.05, sd) && !(mast && sd === side && w - deep < mast.radius + 2 * R + 0.12);
+      const galleySide = use === 'galley' ? ([side, -side].find(sideClear) ?? null) : null;
       for (const sd of [1, -1]) {
         const zz0 = za + 0.05, zz1 = zb - 0.05;
         if (!clear(zz0, zz1, sd)) continue;
         if (mast && sd === side && w - deep < mast.radius + 2 * R + 0.12) continue;
         if (use === 'berths') { add('bunk', sd, w - deep, w, zz0, zz1, 0.45); }
         else if (use === 'saloon') add('settee', sd, w - Math.min(0.55, deep), w, zz0, zz1, 0.42);
-        else if (use === 'galley') add(sd === side ? 'galley' : 'locker', sd, w - Math.min(0.6, deep), w, zz0, zz1, sd === side ? 0.9 : 0.85);
+        else if (use === 'galley') add(sd === galleySide ? 'galley' : 'locker', sd, w - Math.min(0.6, deep), w, zz0, zz1, sd === galleySide ? 0.9 : 0.85);
         else if (use === 'chart') add(sd === side ? 'chart' : 'settee', sd, w - Math.min(0.6, deep), w, zz0, zz1, sd === side ? 0.75 : 0.42);
         else if (use === 'hold') add('cargo', sd, w - deep, w, zz0, zz1, 1.0 + (hsh(i, sd + 3, room.level) % 3) * 0.3);
         else if (use === 'fore' && i === room.i1) add('sails', sd, w - deep, w, zz0, zz1, 0.6);

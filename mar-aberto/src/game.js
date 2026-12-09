@@ -14,6 +14,7 @@ import { yardOf, yardAt, canBuild, countOf, restOf, designOf, makeOf, holdOf, be
 import { shipOf, flaw, costBetween, CELL_COST, PARTS, FUEL_LASTS } from './world/ship.js';
 import { BRUSHES, YARD_WORDS } from './ui/yard.js';
 import { step as sailStep, moored, meet, NO_GO, BOAT, DINGHY, afloat, underKeel, starboardOf } from './world/sail.js';
+import { airOf, fitted as airFitted, aloft as airAloft, altOf as airAltOf, nextAlt, AIR_MAX } from './world/air.js';
 import { ALONGSIDE } from './world/rules.js';
 import { createFirstPage } from './ui/firstpage.js';
 import * as THREE from 'three';
@@ -87,7 +88,7 @@ export async function boot() {
     net: null, seat: null, state: null, started: false, peerOnline: false, status: 'connecting', inviteOnWelcome: false, ownChoice: { avatar: 0, tone: 0 },
     mode: 'walk', lift: 0, aim: null, hinted: false, style: (() => { try { return localStorage.getItem(STYLE_KEY) === 's' ? 's' : 'v'; } catch { return 'v'; } })(),
     sig: '', stSig: '', goneSig: '', cols: new Set(), useHeld: false, work: null, fish: null, placing: null, aimNode: null, aimStation: null, placedSeat: null, joined: {}, lockOff: 0,
-    aboard: false, local: [0, 0], helm: false, sail: 0, wheel: 0, vane: null, centering: false, sheetV: 0.5, manual: false, prevH: 0, watchAt: 0, anchorAt: 0, creakAt: 0,
+    aboard: false, local: [0, 0], helm: false, sail: 0, wheel: 0, vane: null, centering: false, sheetV: 0.5, manual: false, prevH: 0, watchAt: 0, anchorAt: 0, creakAt: 0, airTarget: null, airAt: 0,
     boat: moored(0, 0, 0), din: moored(0, 0, 0), dinTgt: null, inDin: false, lf: null, lastLocal: null, hand: null, word: '', useAt: 0, heldDone: false, focusEntry: null, sayQ: null, thr: 1, fuelAsk: 0, noCoal: false, designSig: '', brush: 0, shipKey: '', shipOp: null, swim: false, swimStroke: 0, rowAt: 0, theirs: null, theirsTgt: null, finding: new Set(), entering: new Set(), titles: [], title: null, discAt: 0, areaShown: null, areaCand: null, areaCount: 0, passage: null, globeReady: false, restAt: 0, restMoved: false, moving: false, hudAt: 0, standin: false, fly: null, pack: { charge: 1, gas: true, rest: 0 }, flyThr: 0, flyRelease: false, flyFold: false, flyAgl: 0, camBack: null, boatV: [0, 0],
   };
   const focus = createFocus();
@@ -164,7 +165,8 @@ export async function boot() {
       case 'log': openBook('log'); break;
       case 'manual': G.manual = !G.manual; if (G.manual) G.sheetV = G.boat.sheet ?? 0.5; toast(G.manual ? 'Escota na mão: Z folga, C caça.' : 'A escota se ajusta sozinha.'); break;
       case 'turn': if (G.mode === 'ship') cycleBrush(); else if (G.mode === 'build') { G.lift = (G.lift + 1) % MAX_LEVELS; sound('bip', 0.3); } break;
-      case 'lift': if (G.mode === 'build') G.lift = clamp(G.lift + (arg > 0 ? 1 : -1), 0, MAX_LEVELS - 1); break;
+      case 'lift': if (G.helm && airAloft(G.state)) airStep(arg > 0 ? 5 : -5); else if (G.mode === 'build') G.lift = clamp(G.lift + (arg > 0 ? 1 : -1), 0, MAX_LEVELS - 1); break;
+      case 'air': if (G.helm && airFitted(G.state)) { if (airAloft(G.state)) airLand(); else airCast(); } break;
       case 'primary': if (G.mode === 'build') putBlock(); else if (G.mode === 'ship') shipPut(); else if (!G.helm) fight?.primary(); break;
       case 'secondary': if (G.mode === 'build') takeBlock(); else if (G.mode === 'ship') shipTake(); else if (G.helm) G.centering = true; break;
       case 'center': if (G.helm) { G.centering = true; G.vane = null; } break;
@@ -696,18 +698,22 @@ export async function boot() {
   /** One frame of the boat. Whoever has the watch steps it, at the wheel or not; the other follows what arrives; nobody: it lies at anchor. */
   function boatFrame(dt, t) {
     const st = G.state.boat, under = st.under, mine = under === G.seat;
+    const flying = airAloft(G.state);
     if (mine) {
       const hands = handsNow(dt, G.helm);
       for (let left = dt; left > 1e-4;) {
         const s = Math.min(left, 0.05); left -= s;
-        G.boat = sailStep(G.boat, hands, windAt(G.boat.x, G.boat.z, t), s, makeNow(t), currentAt(G.boat.x, G.boat.z, t));
+        // In the air there is no ocean current under the keel — and the balloon drifts with the wind, half its speed.
+        G.boat = sailStep(G.boat, hands, windAt(G.boat.x, G.boat.z, t), s, makeNow(t), flying ? [0, 0] : currentAt(G.boat.x, G.boat.z, t));
         G.boat.x = wrapX(G.boat.x);   // the world goes round: a ship that crosses the seam comes out of the other edge
+        if (flying) { const w = windAt(G.boat.x, G.boat.z, t); G.boat.x = wrapX(G.boat.x + w[0] * 0.5 * s); G.boat.z += w[1] * 0.5 * s; }
       }
       const b = G.boat;
       G.net.boat([b.x, b.z, b.h, b.u, b.sail, b.heel, b.boom, b.w, b.r, b.rudder, b.sheet, b.attack ?? 0, hasEngine() ? THR[G.thr] : 0]);
       feedEngine(t);
+      airClimb();
       // Tied up with the sail down: the anchor goes down.
-      if (!G.helm && b.sail < 0.05 && Math.abs(b.u) < 0.6 && performance.now() - G.anchorAt > 3000) {
+      if (!flying && !G.helm && b.sail < 0.05 && Math.abs(b.u) < 0.6 && performance.now() - G.anchorAt > 3000) {
         for (const isl of islandsNear(b.x, b.z, 60)) { if (!isl.harbour) continue; const m = mooringOf(isl); if (dist(m.x, m.z, b.x, b.z) < 6) { G.anchorAt = performance.now(); dropAnchor(); break; } }
       }
     } else if (under && G.theirsTgt) {
@@ -724,7 +730,7 @@ export async function boot() {
     if (under && !mine && !st.helm && G.aboard && G.peerOnline && !peer.aboard && Math.abs(G.boat.u) > 0.3 && performance.now() - G.watchAt > 1500) { G.watchAt = performance.now(); G.net.send({ k: 'watch' }); toast('Você ficou com a vigia do barco.'); }
     // The engine and the slip go to the world: the funnel smokes and the screw turns only while steaming.
     const steaming = steamingNow(t) && Math.abs(G.boat.throttle ?? 0) > 0.01, sl = G.state.slip;
-    boatObj.set({ ...G.boat, oars: mine && G.helm ? controls.hands.oars : 0, steaming, throttle: mine ? (hasEngine() ? THR[G.thr] : 0) : (G.boat.throttle ?? 0), slip: Boolean(sl) }, t);
+    boatObj.set({ ...G.boat, oars: mine && G.helm ? controls.hands.oars : 0, steaming, throttle: mine ? (hasEngine() ? THR[G.thr] : 0) : (G.boat.throttle ?? 0), slip: Boolean(sl), alt: airAltOf(G.state), airFit: airFitted(G.state) }, t);
     dinFrame(dt, t);
   }
 
@@ -934,10 +940,45 @@ export async function boot() {
   }
   function anchorAction() {
     if (!G.aboard || !G.state) return;
+    if (airAloft(G.state)) { toast('No ar não se fundeia: pouse primeiro.'); return; }
     const st = G.state.boat;
     if (!st.under) { const r = G.net.send({ k: 'watch' }); if (r.ok) { G.sail = 0; toast('Âncora levantada. Vela e timão são seus.'); sound('tirar', 0.6); } return; }
     if (st.under !== G.seat) { toast('O barco está com a outra pessoa.'); return; }
     dropAnchor();
+  }
+  /** Why the rules refused an air op (the codes of air.js). */
+  const AIR_WORDS = {
+    fit: 'O envelope já está dobrado.', 'under-way': 'O barco está sob vigia: lance a âncora e solte o timão.',
+    need: 'Falta material: 24 pano, 10 corda e 6 tábua.', 'no-fit': 'O navio não tem envelope: dobre o balão primeiro.',
+    aloft: 'O navio já está no ar.', slip: 'O barco está na carreira.', watch: 'Pegue o timão para levantar.',
+    grounded: 'O navio já está na água.', alt: 'Altura inválida.', act: 'Não deu.',
+  };
+  /** Sends an air op; says why not when the rules refuse it. */
+  function airSend(act, alt) {
+    const r = G.net.send({ k: 'air', act, ...(alt != null ? { alt } : {}) });
+    if (!r.ok) toast(AIR_WORDS[r.error] ?? 'Não deu.');
+    return r.ok;
+  }
+  /** Bends the envelope on: the ship gains its balloon (at anchor, with nobody at the wheel). */
+  function airFit() { if (airSend('fit')) { sound('bloco', 0.6); toast('Envelope dobrado: o navio pode voar. Pegue o timão para levantar.'); } }
+  /** Lifts off: the watch at the helm, from the water to the air. */
+  function airCast() { if (airSend('cast')) { sound('porta', 0.6); toast('No ar! A roda do mouse sobe e desce.'); } }
+  /** Sets back down on the water. */
+  function airLand() { if (airSend('land')) { G.airTarget = null; sound('bloco', 0.6); toast('Pousado.'); } }
+  /** A climb step toward the target (or one step up/down from where the ship holds): gradual, 5 m a step. */
+  function airStep(d) {
+    if (!G.helm || !airAloft(G.state)) return;
+    const cur = G.airTarget ?? airAltOf(G.state);
+    G.airTarget = clamp(cur + d, 0, AIR_MAX);
+  }
+  /** The climb, a step at a time: the watch asks the rules for the next 2 m toward the target, twice a second. */
+  function airClimb() {
+    if (!G.helm || !airAloft(G.state) || G.airTarget == null) return;
+    if (performance.now() - G.airAt < 400) return;
+    const cur = airAltOf(G.state);
+    if (Math.abs(G.airTarget - cur) < 1) { G.airTarget = null; return; }
+    G.airAt = performance.now();
+    airSend('alt', nextAlt(cur, G.airTarget));
   }
   /** I step off the boat: with the watch, the anchor goes down unless the other is aboard to take it. */
   function leftBoat() {
@@ -1167,6 +1208,7 @@ export async function boot() {
     if (c.kind === 'row') { const r = G.net.send({ k: 'oars', on: true }); if (r.ok) { controls.helmMode = true; document.body.classList.add('m-row'); G.din = { ...G.din }; sound('porta', 0.4); } else toast('Não deu.'); return; }
     if (c.kind === 'unrow') { unrow(); return; }
     if (c.kind === 'board') { board(c.pt); if (c.from === 'water') { G.swim = false; sound('sair', 0.7); } return; }
+    if (c.kind === 'airfit') { airFit(); return; }
     if (c.kind === 'leave') { leftBoat(); G.aboard = false; me.pos = c.to; sound('porta', 0.5); return; }
     if (c.kind === 'helm') {
       const st = G.state.boat;
@@ -1204,6 +1246,15 @@ export async function boot() {
     if (s.kind === 'post') return { kind: 'info', label: STATIONS[s.kind] ?? 'estação', stn: s, verb2: back };
     return { kind: 'make', label: `${STATIONS[s.kind] ?? 'estação'}: fazer`, stn: s, verb2: back };
   }
+  /** The galley aboard, when I stand by it: its stove is the ship's fire, so the book opens on the fire recipes. */
+  function galleyCtx() {
+    if (!G.aboard || G.inDin || !boatObj?.nav?.furniture) return null;
+    const f = boatObj.nav.furniture.find((q) => q.kind === 'galley');
+    if (!f) return null;
+    const at = boatObj.toWorld([(f.x0 + f.x1) / 2, (f.y0 + f.y1) / 2, (f.z0 + f.z1) / 2]);
+    if (Math.hypot(at[0] - me.pos[0], at[2] - me.pos[2]) > 2.5 || Math.abs(at[1] - me.pos[1]) > 2) return null;
+    return { kind: 'make', label: 'cozinha: fazer', stn: { kind: 'fire', id: 'galley' }, at };
+  }
   /** What the use key does now: { kind, label, ... } or null. */
   function context() {
     if (!world || !boatObj || !G.state) return null;
@@ -1229,13 +1280,16 @@ export async function boot() {
     if (G.aboard) {
       const hp = helmAt();
       if (helmNear()) return { kind: 'helm', label: 'pegar o timão' };
-      if (!onOpenDeck()) return null;
+      if (!onOpenDeck()) return galleyCtx();
       if (dn) return { kind: 'enterDin', label: 'entrar no bote' };
       const to = landing();
       // Looking towards the pier it is "desembarcar"; looking out to the water, with a rod, it is "pescar".
       const wa = waterAhead(), f = forward(me.yaw, 0);
       const toward = to && (to[0] - me.pos[0]) * f[0] + (to[2] - me.pos[2]) * f[2] > 0.3 * Math.hypot(to[0] - me.pos[0], to[2] - me.pos[2]);
       if (to && (toward || !wa)) return { kind: 'leave', label: 'desembarcar', to };
+      // The envelope: bent on at anchor, with nobody at the wheel and none under way.
+      const bst = G.state.boat;
+      if (!airFitted(G.state) && !bst.under && !bst.helm) return { kind: 'airfit', label: 'envelope · dobrar o balão (24 pano, 10 corda, 6 tábua)' };
       return wa ? { kind: 'fish', label: 'pescar', at: wa } : null;
     }
     for (const pt of boardPts()) {
@@ -1454,6 +1508,7 @@ export async function boot() {
       thr: G.thr, steaming: steam, fuelWord, fuelWarn: eng && G.thr !== 1 && !steam && !st.free, fuelK: st.free ? 1 : Math.min(1, left / FUEL_LASTS), fuelLeft: st.free ? FUEL_LASTS : left, coal,
       sail: b.sail ?? G.sail ?? 0, sailWord, sheet: G.manual ? G.sheetV : null, side: (b.boom ?? 0) >= 0 ? 1 : -1,
       outside: G.outside, anchored: !st.boat.under, glass: storm > 0.5 ? 'tempestade' : (wx.rain ?? 0) > 0.3 ? 'chuva' : (wx.cover ?? 0) > 0.6 ? 'nublado' : 'bom', glassWarn: storm > 0.4,
+      air: { fit: airFitted(st), aloft: airAloft(st), alt: airAltOf(st) },
     };
   }
   /** The heading the ship holds by itself ("manter rumo"): set to where the bow points; a turn of the wheel lets go. */
@@ -1471,6 +1526,7 @@ export async function boot() {
     auto: () => { G.manual = !G.manual; if (G.manual) G.sheetV = G.boat.sheet ?? 0.5; sound('bip', 0.3); },
     leave: () => useCtx({ kind: 'unhelm', label: 'soltar o timão' }),
     view: () => emit('view', true),
+    cast: () => airCast(), land: () => airLand(), airStep: (d) => airStep(d),
   };
   function frameHud(t, dt = 0.016) {
     const idle = !panels.kind && G.started;
@@ -1521,7 +1577,7 @@ export async function boot() {
         if (c.stn) return { word: c.verb2 ? `${w} · ${document.body.classList.contains('touch') ? 'segure' : 'Q'}: pegar de volta` : w, at: stationAt(c.stn), radius: 1.0, target: { station: c.stn.id } };
         return { word: w, at: c.node ? nodeAtPos(c.node) : frontOfEye(), radius: 0.9, target: c.node ? { node: c.node.id } : null };
       }
-      case 'make': return { word: `${STATIONS[c.stn.kind] ?? 'estação'} · fazer${c.verb2 ? ` · ${document.body.classList.contains('touch') ? 'segure' : 'Q'}: pegar de volta` : ''}`, at: stationAt(c.stn), radius: 1.0, target: { station: c.stn.id } };
+      case 'make': { const nm = c.stn.id === 'galley' ? 'cozinha' : (STATIONS[c.stn.kind] ?? 'estação'); return { word: `${nm} · fazer${c.verb2 ? ` · ${document.body.classList.contains('touch') ? 'segure' : 'Q'}: pegar de volta` : ''}`, at: c.at ?? stationAt(c.stn), radius: 1.0, target: c.stn.id === 'galley' ? null : { station: c.stn.id } }; }
       case 'station': return { word: 'estaleiro · ver', at: stationAt(c.stn), radius: 1.5, target: { station: c.stn.id } };
       case 'haul': return { word: 'estaleiro · puxar o barco', at: stationAt(c.stn), radius: 1.5, target: { station: c.stn.id } };
       case 'shipPanel': return { word: G.mode === 'ship' ? (G.modeText || 'navio · pôr') : 'navio · trabalhar nele', at: c.stn ? stationAt(c.stn) : frontOfEye(), radius: 1.5, target: c.stn ? { station: c.stn.id } : null };

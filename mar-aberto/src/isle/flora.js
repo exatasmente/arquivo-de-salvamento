@@ -4,7 +4,8 @@
 // the palms, bushes, fruit bushes, boulders, clay pits, sand banks, shells and ore veins; a gathered one shows as a
 // stump, a bare bush, rubble, a dug pit or nothing, and comes back with a small pop. Round them, the decoration: the
 // shore rocks, the stepping stones, the grass and the flowers. Every crown and frond leans with the wind and stirs in the gusts (the kit's sway); each shape's
-// geometry stands on its foot, so the lean grows with the height above the ground. Each thing that stands on a column
+// geometry stands on its foot, so the lean grows with the height above the ground — and so does the low cover, the grass, the flowers, the reeds and the dune
+// grass, which are short and so are given some height to lean with. Each thing that stands on a column
 // one may build on can be hidden when a building takes it (`hideWhere`).
 import { columnOf, CELL, groundY } from '../world/island.js';
 import { LOOKS, mixHex } from './looks.js';
@@ -216,6 +217,7 @@ export function* floraOf(kit, L, { quality = 'alta' } = {}) {
   const kind = L.kind ?? 'prado';
   const trunkCol = TRUNKS[kind] ?? TRUNKS.prado;
   const SW = 0;   // every shape stands on its foot
+  const SWAY_LOW = 0.6; // the low cover is short, so it is given some height to lean with
 
   // ---- the nodes: each a record with its parts (an instance in a shape's mesh, shown whole, gone or both) ----------
   const lists = {};
@@ -323,13 +325,13 @@ export function* floraOf(kit, L, { quality = 'alta' } = {}) {
   const tc = TUFTS[kind] ?? TUFTS.prado;
   const tuftGeo = kind === 'areia' || kind === 'mata' ? S.blade : S.tuft;
   if (L.tufts.length) meshes.tuft = yield* instanced(kit, tuftGeo, L.tufts, null,
-    (t, i) => (i % 4 === 0 ? tc[0] : tc[1]), { ink: false, cast: false, place: (t) => [t.x, t.y, t.z, t.s, t.s, t.r] });
+    (t, i) => (i % 4 === 0 ? tc[0] : tc[1]), { ink: false, cast: false, sway: SWAY_LOW, place: (t) => [t.x, t.y, t.z, t.s, t.s, t.r] });
   yield 'flora:4b';
   if (L.flowers.length) meshes.flower = yield* instanced(kit, S.flower, L.flowers, null,
-    (f) => FLOWERS[f.leaf] ?? FLOWERS.W, { ink: false, cast: false, place: (f, i) => [f.x, f.y, f.z, f.s, f.s, i] });
+    (f) => FLOWERS[f.leaf] ?? FLOWERS.W, { ink: false, cast: false, sway: SWAY_LOW, place: (f, i) => [f.x, f.y, f.z, f.s, f.s, i] });
   // reeds on a river's banks, dune grass on a restinga
-  if (L.reeds?.length) meshes.reed = yield* instanced(kit, S.blade, L.reeds, null, (r, i) => (i % 3 ? ['#9ab060', '#a8c070'] : ['#c8b870', '#d4c880']), { ink: false, cast: false, place: (r) => [r[0], r[1], r[2], r[3] * 0.9, r[3] * 3.2, r[4]] });
-  if (L.dunes?.length) meshes.dune = yield* instanced(kit, S.blade, L.dunes, null, (r, i) => (i % 2 ? ['#d6cc86', '#e0e4a0'] : ['#c4d080', '#b8dc90']), { ink: false, cast: false, place: (r) => [r[0], r[1], r[2], r[3], r[3] * 1.6, r[4]] });
+  if (L.reeds?.length) meshes.reed = yield* instanced(kit, S.blade, L.reeds, null, (r, i) => (i % 3 ? ['#9ab060', '#a8c070'] : ['#c8b870', '#d4c880']), { ink: false, cast: false, sway: SWAY_LOW, place: (r) => [r[0], r[1], r[2], r[3] * 0.9, r[3] * 3.2, r[4]] });
+  if (L.dunes?.length) meshes.dune = yield* instanced(kit, S.blade, L.dunes, null, (r, i) => (i % 2 ? ['#d6cc86', '#e0e4a0'] : ['#c4d080', '#b8dc90']), { ink: false, cast: false, sway: SWAY_LOW, place: (r) => [r[0], r[1], r[2], r[3], r[3] * 1.6, r[4]] });
   for (const k of ['shoreRock', 'stone', 'tuft', 'flower', 'reed', 'dune']) if (meshes[k]) { meshes[k].name = k; group.add(meshes[k]); }
   yield 'flora:5';
 

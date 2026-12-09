@@ -43,7 +43,7 @@ export function placeKit(kit, site, { quality = 'alta' } = {}) {
   const K = {
     T, kit, site, phone, quality, W, Wd, gy, S, group,
     rnd: rngOf(hashOf(`${site.id}:look`)),
-    floors: [], walls: [], circles: [], things: [], targets: new Map(), geos: [], mats: [], textures: [], disposers: [], lights: [],
+    floors: [], walls: [], slows: [], circles: [], things: [], targets: new Map(), geos: [], mats: [], textures: [], disposers: [], lights: [],
     anims: [], appliers: [], smokes: [], glows: [],
     /** The lowest and highest ground under a rectangle (tx0..tx1, tz0..tz1), sampled. */
     groundRange(tx0, tz0, tx1, tz1, n = 5) {
@@ -60,6 +60,11 @@ export function placeKit(kit, site, { quality = 'alta' } = {}) {
     wall(tx0, tz0, tx1, tz1, r, yb, yt, on = null) {
       const [x0, z0] = W(tx0, tz0), [x1, z1] = W(tx1, tz1);
       K.walls.push({ x0, z0, x1, z1, r, yb, yt, ...(on ? { on } : {}) });
+    },
+    /** A patch of slow ground (a dungeon's flood, knee-deep water on a floor): the walker crosses it at k of the pace. */
+    slow(tx, tz, ux, uz, hw, hd, k) {
+      const [x, z] = W(tx, tz), [ax, az] = Wd(ux, uz), l = Math.hypot(ax, az) || 1;
+      K.slows.push({ cx: x, cz: z, ax: ax / l, az: az / l, hw, hd, k });
     },
     /** A post or a rock that stops the walker (a circle). */
     post(tx, tz, r) { const [x, z] = W(tx, tz); K.circles.push([x, z, r]); },

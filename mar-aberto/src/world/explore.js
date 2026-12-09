@@ -4,6 +4,7 @@
 import { islandsNear, areaAt, depthAt, wrapDx } from './island.js';
 import { portOf, atPort } from './trade.js';
 import { siteById, sitesNear, distTo, REACH, SIGHT, DIVE } from './sites.js';
+import { dungeonOf } from './dungeons.js';
 import * as treasure from './treasure.js';
 import * as quests from './quests.js';
 import * as puzzles from './puzzles.js';
@@ -62,10 +63,24 @@ const ACTS = {
     // beaten. With no fighting in the sea (nothing of the foes' state) these are only old places.
     if (s.foes !== undefined && !mine.cleared && guarded(s, site, op.t)) return 'locked';
     if (site.shallow) { const d = depthAt(op.at[0], op.at[1]); if (!(d >= DIVE.min && d <= DIVE.max)) return 'water'; }
-    const why = treasure.grant(s, seat, treasure.lootFor(s, site), site, op.t);
+    const why = treasure.grant(s, seat, treasure.lootFor(s, site), site, op.t, site.puzzle);
     if (why) return why;
     mine.seen = 1; mine.taken = r1(op.t);
+    // A dungeon's chest is its clearing: the place is done, and the journal keeps how many of its caches were taken.
+    if (dungeonOf(site) && mine.dungeon === undefined) mine.dungeon = { cleared: r1(op.t), caches: Object.keys(mine.cache ?? {}).length };
     quests.onOpen(s, seat, site);
+  },
+  cache(s, seat, op, site, mine) {
+    if (!num(op.t)) return 't';
+    const plan = dungeonOf(site);
+    if (!plan) return 'act';
+    const room = Number.isInteger(op.room) ? plan.rooms[op.room] : null;
+    if (!room || room.i === 0) return 'room';
+    if (mine.cache?.[room.i] !== undefined) return 'done';
+    const why = treasure.grant(s, seat, treasure.cacheLootFor(s, site, room.i), site, op.t);
+    if (why) return why;
+    (mine.cache ??= {})[room.i] = r1(op.t);
+    mine.seen = 1;
   },
   read(s, seat, op, site, mine) {
     if (!num(op.t)) return 't';
@@ -118,9 +133,12 @@ export const OPS = {
       return;
     }
     const act = ACTS[op.act];
-    if (!act || (op.act !== 'sight' && !site.acts.includes(op.act))) return 'act';
+    // 'cache' is no act of the place's kind: it belongs to a dungeon's chambers alone, and ACTS.cache says so.
+    if (!act || (op.act !== 'sight' && op.act !== 'cache' && !site.acts.includes(op.act))) return 'act';
     if (!pos(op.at)) return 'at';
-    if (distTo(site, op.at[0], op.at[1]) > (op.act === 'sight' ? SIGHT : site.r + REACH)) return 'far';
+    // A dungeon's chambers reach past the place's own radius: the cache of the far chamber is as far as its mouth.
+    const reach = op.act === 'cache' ? (dungeonOf(site)?.entrance.z ?? site.r) + REACH : op.act === 'sight' ? SIGHT : site.r + REACH;
+    if (distTo(site, op.at[0], op.at[1]) > reach) return 'far';
     return act(s, seat, op, site, st(s, site));
   },
 };

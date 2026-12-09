@@ -102,11 +102,14 @@ export function createCloth(T, { nu, nv, rest, pinned, colour, iterations = 5, g
       geometry.computeVertexNormals();
       geometry.computeBoundingSphere();
     },
-    /** Puts every point back at its rest shape moved to its pins (after a jump). */
+    /** Puts every point back at its rest shape moved to its pins (after a jump), and shows it at once. */
     reset(pinAt) {
       for (let k = 0; k < N; k++) { const o = k * 3; p[o] = r0[o]; p[o + 1] = r0[o + 1]; p[o + 2] = r0[o + 2]; }
       for (let k = 0; k < N; k++) if (pin[k]) { const i = Math.floor(k / H), j = k % H; pinAt(i, j, tmp); p.set(tmp, k * 3); }
       q.set(p);
+      posAttr.array.set(p); posAttr.needsUpdate = true;
+      geometry.computeVertexNormals();
+      geometry.computeBoundingSphere();
     },
     points: N,
   };
