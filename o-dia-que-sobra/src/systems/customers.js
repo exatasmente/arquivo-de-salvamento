@@ -14,9 +14,10 @@
 // finds the way and keeps them from walking through each other, the attendant or a car), through 1 to 4 gondolas and
 // fridges taking what they came for (the shelf's stock goes down), then to the counter. After paying they walk back to
 // the car, get in and drive off. Whoever comes on foot (the drunk, the man who asks for the bathroom, the 03:33 one)
-// walks in from the road. Whoever fills the tank and also comes in (the mode `bomba+loja`) goes to the shop while the car fuels: the car stays at the pump
-// only as long as it takes to fuel, then it drives off and parks in a stall (the same car, back in by the lot's way) and the person walks back to it; the shop
-// charges both at the counter, the fuel and the products on one bill. Whoever only fuels pays at the pump, as always.
+// walks in from the road. Whoever fills the tank and also comes in (the mode `bomba+loja`) does it the way a real station asks: the fuel is paid at the pump,
+// like anyone's, then the car leaves the bay straight for a free stall of the lot (traffic.toLot), the driver gets out there and walks into the shop, where only
+// the products are charged. With no stall free (or no clear way to one) the car waits at the pump while the driver goes in on foot. A save from before this
+// can still hold a driver who left the car fuelling and has the fuel on the shop's bill (`fuelOf`); that path is kept for it.
 //
 // Some of them do not exist (systems/nonexistent.js, plugged in through `hooks.ent`): `arrive()` asks it who is due, `spawnWalker` / `spawnCar` take `ent` and call
 // `hooks.ent.mark(c, ent)`, which sets the tells on the customer (`isEnt`, `entTells`, and the flags this file reads: `noBell`, `noEngine`, `emptyCar`, `oldPack`, `greet`).
@@ -67,7 +68,7 @@ export function createCustomers(bus, { world, render, interaction, inventory, pr
     v.onGone = () => remove(c);
     return v;
   }
-  function departCar(c) { if (c.veh && !c.departed) { c.departed = true; traffic.depart(c.veh); if (!c.noEngine) bus.emit('sfx', 'carro_vai', { pos: c.car.root.position.toArray() }); } }
+  function departCar(c) { if (c.toLot && c.veh && !c.departed && c.kind === 'car') { goLot(c); return; } if (c.veh && !c.departed) { c.departed = true; traffic.depart(c.veh); if (!c.noEngine) bus.emit('sfx', 'carro_vai', { pos: c.car.root.position.toArray() }); } }
 
   /** The free pump nearest the entrance (or `prefer`, for the scripted ones). len/capZ: the body that has to fit the bay. */
   function freePump(prefer = 0, len = 4.3, capZ = -1.4) {
@@ -472,20 +473,26 @@ export function createCustomers(bus, { world, render, interaction, inventory, pr
     bus.emit('sfx', 'gatilho_clique', { pos: c.capPos.toArray() });
     bus.emit('loop', 'bomba' + c.pump, 'bomba_corre', { on: true, pos: c.capPos.toArray() });
     bus.emit('step', 'fuel.start', c);
-    shopTrip(c);
   }
   /**
-   * The driver of a car that fuels and shops leaves the car while it fuels and walks into the shop (a walker with `fuelOf`: the fuel is on its bill, charged at
-   * the counter with the products). With the shop busy it is tried again each step until the fuel is paid at the pump instead.
+   * A car that fuels and shops, paid at the pump: when it leaves the bay it drives to a stall of the lot instead of onto the highway (goLot, which takes the
+   * stall then; a flag here, so that a save holds nothing but it).
    */
-  function shopTrip(c) {
-    if (!c.shopWanted || c.away || c.done || c.paying || c.state === 'leaving' || (!c.fueling && c.cents <= 0)) return;
-    if (walkerBusy()) return;
-    const w = spawnWalker({ tipo: c.tipo, seed: c.seed + 1, name: c.name, owner: c, fuelOf: c });
-    if (!w) return;
-    c.away = true; c.shopWanted = false; c.walker = w;
-    c.car.setDriver(false);
+  function parkAndShop(c) { c.toLot = true; }
+  /** The car leaves the bay for a free stall; the person in it is a shop customer from now on (a walker who came by car, already on the lot's way in). */
+  function goLot(c) {
+    const car = c.car, veh = c.veh; c.toLot = false;
+    const spot = traffic.reserveLot(car.size?.l ?? 4.3, car.size?.w ?? 1.8, mulberry32(c.seed * 3 + 11));
+    if (!spot || !traffic.toLot(veh, spot)) { traffic.releaseLot(spot); parkAndShopOnFoot(c); return; }     // no stall, or no clear way to it
+    c.departed = true;
+    if (!c.noEngine) bus.emit('sfx', 'carro_vai', { pos: car.root.position.toArray() });
+    world.pumpDisplay(c.pump, 0);
+    c.car = null; c.veh = null; remove(c);                         // (the pump is free: the car and its way are the walker's now)
+    const w = spawnWalker({ tipo: c.tipo, seed: c.seed + 1, name: c.name, parked: { car, spot, veh, carSeed: c.seed } });
+    if (!w) { veh.onParked = () => traffic.depart(veh); veh.onGone = () => render.scene.remove(car.root); }
   }
+  /** No stall free, or no way to it: the car waits at the pump and the driver walks in from it. */
+  function parkAndShopOnFoot(c) { c.hold = true; c.holdT = 0; followQ.push({ t: 1, tipo: c.tipo, seed: c.seed + 1, name: c.name, owner: c }); }
   /** The nozzle is back on the pump. If the driver is in the shop the fuel is theirs to pay at the counter: the car's job is done and it goes to park. */
   function nozzleBack(n) {
     const c = list.find((q) => q.kind === 'car' && q.pump === n && q.away && !q.done && q.cents > 0 && !q.nozzleIn && !q.fueling);
@@ -659,7 +666,7 @@ export function createCustomers(bus, { world, render, interaction, inventory, pr
     return { res, torn: c.tornAccepted };
   }
   function book(c, total, res, torn) {
-    c.bills.forEach((b, i) => cash.receive(b, torn && i === 0));
+    c.bills.forEach((b, i) => cash.receive(b, torn && i === 0, c.nota === 'moeda-antiga' ? 'Moeda antiga' : 'Nota rasgada'));
     cash.give(res.pieces); cash.ring(total);
     if (c.isEnt) { cash.vanish(c.bills); hooks.ent?.served(c); }      // one that does not exist pays with money that is not there at close, and the Sun notices it was served
   }
@@ -718,7 +725,7 @@ export function createCustomers(bus, { world, render, interaction, inventory, pr
     bus.emit('step', errors ? 'fuel.paid-with-errors' : 'fuel.paid', c);
     bus.emit('customer:done', c, errors);
     c.leaveAfter = 1.4;
-    if (!errors && c.tipo?.pedido?.modo === 'bomba+loja' && !c.oferta) { c.hold = true; c.holdT = 0; followQ.push({ t: 4, tipo: c.tipo, seed: c.seed + 1, name: c.name, owner: c }); }   // the car stays at the pump until they are back
+    if (!errors && c.tipo?.pedido?.modo === 'bomba+loja' && !c.oferta) parkAndShop(c);      // paid at the pump: now the car goes to a stall and the driver into the shop
   }
   /** The faults of a fuelling, counted when it is paid (at the counter for a driver who shopped): wrong nozzle, wrong value, nozzle left in the tank. */
   function fuelFaults(c) {
@@ -948,7 +955,7 @@ export function createCustomers(bus, { world, render, interaction, inventory, pr
     enabled = false; recQueue = []; followQ.length = 0;
     for (const c of [...list]) {
       if (c.kind === 'empty') continue;
-      c.hold = false;
+      c.hold = false; c.toLot = false;              // (a driver who had paid at the pump does not go into the shop at six)
       if (c.kind === 'car') { if (!c.done && c.state !== 'leaving') abandon(c); else c.leaveAfter = Math.min(c.leaveAfter ?? 0, 0.5); }
       else if (c.kind === 'dark') { if (c.state !== 'leaving') { c.state = 'leaving'; departCar(c); } }
       else if (c.kind === 'walk') {
@@ -972,16 +979,19 @@ export function createCustomers(bus, { world, render, interaction, inventory, pr
       return null;
     }).filter(Boolean);
   }
-  function spawnWalker({ seed, tutorial = false, produtos, pagamento, tipo = null, rec = null, scene = null, entry = null, role = 'normal', name, owner = null, fuelOf = null, ent = null } = {}) {
-    if (!tutorial && !owner && lateNight()) return null;
+  function spawnWalker({ seed, tutorial = false, produtos, pagamento, tipo = null, rec = null, scene = null, entry = null, role = 'normal', name, owner = null, fuelOf = null, ent = null, parked = null, carSeed = null } = {}) {
+    // parked: { car, spot, veh, carSeed } of a driver who paid at the pump and whose car is already on its way to a stall (it is the same visit, never refused for the hour)
+    if (!tutorial && !owner && !parked && lateNight()) return null;
     const s = seed ?? Math.floor(rng() * 1e6);
     const src = rec || tipo;
     const V = src?.veiculo || {};
     // who comes by car: everyone who shops, except the ones that walk in from the road and the ones that left the car at the pump
-    const byCar = !tutorial && !owner && V.tipo !== 'a-pe' && role === 'normal';
+    const byCar = Boolean(parked) || (!tutorial && !owner && V.tipo !== 'a-pe' && role === 'normal');
     let car = null, spot = null;
-    if (byCar) {
-      car = V.tipo === 'moto' ? world.moto(s, { capSide: 'left', color: V.cor }) : world.car(s, { capSide: 'left', style: V.tipo === 'caminhao' ? 'caminhao' : V.estilo, color: V.cor, fuel: 'comum' });
+    if (parked) { car = parked.car; spot = parked.spot; carSeed = parked.carSeed ?? null; }
+    else if (byCar) {
+      const cs = carSeed ?? s;      // (the car of a driver who came from the pump is the pump's car: made again from its seed when a save is loaded)
+      car = V.tipo === 'moto' ? world.moto(cs, { capSide: 'left', color: V.cor }) : world.car(cs, { capSide: 'left', style: V.tipo === 'caminhao' ? 'caminhao' : V.estilo, color: V.cor, fuel: 'comum' });
       const sp = vspec(car);
       spot = traffic.reserveLot(sp.len, sp.wid, mulberry32(s * 3 + 11));     // the stall is taken before the car is born
       if (!spot) return null;
@@ -1012,12 +1022,13 @@ export function createCustomers(bus, { world, render, interaction, inventory, pr
       id, kind: 'walk', seed: s, name: ident.name, human: h, state: byCar ? 'driving' : 'entering', stand: goal, entry: entryPt, inside, prods, bill: bills.reduce((a, b) => a + b, 0), bills, tutorial,
       patience: tutorial ? 1e9 : (src?.paciencia ?? cfg.loja.paciencia), age: 0, scanned: 0, itemObjs: [], targets: [], walkPhase: 0, bag: 0, tipo, rec, scene, noite: entry, role, nota: src?.pagamento?.nota,
       comp, tipRange: src?.pagamento?.gorjeta, cat: src?.categoria || 'comum', noTask: role !== 'normal', noCounter: role === 'banheiro' ? false : role === 'observa', pose: 'parado', tries: 0,
-      car, spot, inCar: byCar, owner, agent: { id, pos: h.root.position, r: 0.3, hidden: byCar, doors: (d) => PUBLIC_DOORS.has(d) },
+      car, spot, inCar: byCar, owner, carSeed, engine: Boolean(parked), agent: { id, pos: h.root.position, r: 0.3, hidden: byCar, doors: (d) => PUBLIC_DOORS.has(d) },
     };
     if (byCar) {
       car.setDriver(true); car.setLights(true);
       render.scene.add(car.root);
-      c.veh = traffic.addLot({ root: car.root, ...vspec(car), spot, kind: 'walk' });
+      c.veh = parked ? parked.veh : traffic.addLot({ root: car.root, ...vspec(car), spot, kind: 'walk' });
+      if (parked) c.veh.kind = 'walk';
       c.veh.onGone = () => remove(c);
     } else {
       const from = owner ? ownerDoor(owner) : tutorial ? entryPt : ROAD;
@@ -1396,7 +1407,6 @@ export function createCustomers(bus, { world, render, interaction, inventory, pr
             if (c.leaveAfter <= 0 && !c.hold) departCar(c);
           }
           else if (c.state !== 'arriving' && c.age > c.patience && !c.paying && !c.fueling && !c.talking && !c.panel && !c.away) abandon(c);
-          if (c.shopWanted && !c.away) shopTrip(c);               // (the shop was busy when the pump started: try again)
         } else if (c.kind === 'dark') {
           if (c.state === 'parked' && c.age > c.stay) { c.state = 'leaving'; departCar(c); }
         } else if (c.state === 'leaving') departCar(c);
@@ -1613,7 +1623,7 @@ export function createCustomers(bus, { world, render, interaction, inventory, pr
     if (d.ownerId !== null && !owner) return null;
     let c;
     if (rec && d.scene) { const scene = scenes.find((q) => q.id === d.scene), entry = (rec.noites || []).find((n) => n.cena === d.scene); c = spawnWalker({ rec, scene, entry, seed: d.seed, role: d.role || 'observa' }); }
-    else c = spawnWalker({ tipo, seed: d.seed, name: d.name, owner, fuelOf: owner, ent: d.f?.isEnt ? { level: d.f.entLvl || 0 } : null, ...(d.role && d.role !== 'normal' ? { role: d.role } : {}) });
+    else c = spawnWalker({ tipo, seed: d.seed, name: d.name, owner, fuelOf: owner, carSeed: d.f?.carSeed ?? null, ent: d.f?.isEnt ? { level: d.f.entLvl || 0 } : null, ...(d.role && d.role !== 'normal' ? { role: d.role } : {}) });
     if (!c) return null;
     const h = c.human.root, p = d.h || { x: h.position.x, z: h.position.z, ry: h.rotation.y };
     // a visitor who came by car: still in it, getting out, getting back in, or already walking

@@ -347,7 +347,7 @@ export default {
         if (cl && rel >= 3.4 && rel < 6.9) {
           const k = rel - 3.4, lines = [
             `Fundo de caixa ${money(cl.fundo)} + vendas ${money(cl.vendas)} = esperado ${money(cl.expected)}`,
-            `Você contou ${money(cl.declared)}. Na gaveta há ${money(cl.real)}.`,
+            `Na gaveta, em dinheiro: ${money(cl.real)}.`,
             `Divergência de ${money(cl.divergence)} ${cl.gap > 0 ? '(sobrou)' : '(faltou)'}.`,
           ];
           screen = { kind: 'fecho', title: 'CAIXA FECHADO', subtitle: 'Relatório contra a gaveta', lines, shown: 1 + (k > 0.7 ? 1 : 0) + (k > 1.4 ? 1 : 0), hi: 2, verdict: 'Faltou dinheiro na gaveta. Vai sair do relatório.', button: 'CONTINUAR' };

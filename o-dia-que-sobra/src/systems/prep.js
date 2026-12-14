@@ -2,6 +2,8 @@
 // and prepares the shop with the tasks the night already has (a dead tube, rubbish, the emptiest shelves), marked as "preparação". The clock runs from
 // 23:00 to 00:00 in 3 real minutes (a game minute is 3 s, half the rate of the shift), with no customers, no cars stopping and no scare events: only the place.
 // The hour after 05:00 is its mirror (closing.js).
+// When every task of the preparation is done (the punch included) the player does not wait for the clock: the till opens at once, and opening it starts the
+// shift there and then (the clock jumps to 00:00).
 // At 00:00 the till has to be opened and the customers begin. What is left of the preparation counts once as a task not done (-6 each, right then), stays
 // pending on the list and is not counted again at the closing; doing it late still gives the points of the task.
 //
@@ -71,7 +73,7 @@ export function createPrep(bus, { world, render, interaction, time, tasks, chore
   // ---------------------------------------------------------------- the preparation
   const tasksOf = () => tasks.prepList();
   function begin({ tutorial = false, seed = 1 } = {}) {
-    S.on = true; S.began = true; S.tutorial = tutorial; S.punched = false; S.punchedAt = null; S.seed = seed; S.t = 0; S.guide = '';
+    S.on = true; S.began = true; S.ready = false; S.tutorial = tutorial; S.punched = false; S.punchedAt = null; S.seed = seed; S.t = 0; S.guide = '';
     time.setRate(PREP_RATE);
     tasks.setPrep(true);
     tasks.add('ponto', 'Bater o ponto no relógio do escritório', 'preparacao');
@@ -90,8 +92,9 @@ export function createPrep(bus, { world, render, interaction, time, tasks, chore
     S.on = false;
     const left = S.tutorial ? 0 : tasks.penalizePrep();
     if (S.tutorial) for (const t of tasksOf()) t.penalized = true;
+    const early = !S.tutorial && time.minutes < 0;
     if (left) { progression.undone(left); bus.emit('hint', `Meia-noite. Preparação incompleta: ${left} ${left === 1 ? 'tarefa fica' : 'tarefas ficam'} pendente${left === 1 ? '' : 's'} (−6 cada).`); }
-    else bus.emit('hint', 'Meia-noite. Posto pronto.');
+    else bus.emit('hint', early ? 'Posto pronto e caixa aberto: o expediente começa agora.' : 'Meia-noite. Posto pronto.');
     if (time.minutes < 0) { time.set(0); ui.setClock(time.text()); }      // (the lesson's clock waited at 23:55: it is midnight now)
     time.setRate(1);
     tasks.setTillEnabled(!S.tutorial);        // (the tutorial's till opens when the manager says so)
@@ -117,8 +120,16 @@ export function createPrep(bus, { world, render, interaction, time, tasks, chore
       if (time.minutes > -5) time.set(-5);                  // the clock waits: no hurry in the lesson
       guide();
       if (tasksOf().every((t) => t.done) || S.t > 900) end();
+    } else if (!S.ready && tasksOf().length && tasksOf().every((t) => t.done)) {
+      // everything prepared before midnight: the till is free now, and opening it starts the shift (no waiting for the clock)
+      S.ready = true;
+      tasks.setTillEnabled(true); tasks.addFixed(['abrir-caixa']);
+      narrative.setObjective('Posto pronto. Abra o caixa, na registradora do balcão, para começar o expediente.');
+      bus.emit('hint', 'Preparação feita. Pode abrir o caixa: o expediente começa quando ele abrir.');
+      if (!goals.key) goals.select('t:abrir-caixa');
     }
   }
+  bus.on('cash:open', () => { if (S.on && !S.tutorial) end(); });
   bus.on('shift:open', () => { if (S.on && !S.punched && !S.tutorial) goals.select('t:ponto'); if (S.on && S.tutorial) guide(); });
 
   /** For the HUD: "PREPARAÇÃO 2:31" (the real seconds left; in the lesson only the word). */

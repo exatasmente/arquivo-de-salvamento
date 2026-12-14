@@ -101,7 +101,7 @@
     "certo": "Caixa batendo. Obrigado.",
     "sobra": "Sobrou dinheiro na gaveta. Alguém deu troco a menos.",
     "falta": "Faltou dinheiro na gaveta. Vai sair do relatório.",
-    "contagem": "Contou errado: o que tem na gaveta é outro valor."
+    "contagem": "Ficou na conta uma peça que não é dinheiro. A gaveta tem outro valor."
   },
   "gerenteFim": {
     "ok": "Seis horas. Caixa fechado. Pode ir. Amanhã tem mais.",

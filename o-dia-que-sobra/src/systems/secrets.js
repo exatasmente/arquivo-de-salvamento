@@ -61,7 +61,7 @@ export function createSecrets(bus, { world, render, interaction, inventory, prog
     interaction.register({
       id: 'placa-disjuntor', reach: 2.6, priority: 2.5,
       aim: () => ({ box: aimBox() }),
-      enabled: () => !inventory.carry,
+      enabled: () => world.board.open && !inventory.carry,
       label: () => ({ text: br.isOn('placa') ? 'Desligar o disjuntor da placa do Sol (segure)' : 'Religar o disjuntor da placa do Sol (segure)', hold: true }),
       tap: () => bus.emit('hint', 'Segure o botão para mexer no disjuntor.'),
       hold: {

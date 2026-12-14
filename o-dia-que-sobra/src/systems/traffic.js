@@ -127,6 +127,23 @@ export function createTraffic(bus, { world, render, player }) {
     const out = round([[LOT_OUT_X, bz - run], [LOT_OUT_X, LOT_BACK_Z], [LOT_EXIT_X, LOT_BACK_Z], [LOT_EXIT_X, HWY_Z], [END_X, HWY_Z]], 4);
     return finishSegs([{ pts: back, rev: true }, { pts: sw }, { pts: out }]);
   }
+  /**
+   * From a pump bay straight to a stall of the lot, without going back onto the highway: out of the bay the usual way (east), north along the east exit
+   * lane, west along the apron north of the canopy at `zw`, and down the lot's aisle into the stall (the same last turn as lotInPath).
+   */
+  function bayLotPath(bx, north, sp, zw) {
+    const BAY = north ? BAY_N : BAY_Z, THRU = north ? THRU_N : THRU_Z;
+    const east = sp.dir[0] > 0, R = STALL_R, z = sp.z;
+    const x0 = bx + 2.5, x1 = bx + 9, direct = x1 > EXIT_X - 4;
+    const head = direct ? [[bx, BAY]] : [[bx, BAY], ...sCurve(x0, BAY, x1, THRU)];
+    const corners = round([direct ? [bx, BAY] : [x1, THRU], [EXIT_X, direct ? BAY : THRU], [EXIT_X, zw], [LOT_IN_X, zw], [LOT_IN_X, z - R]], 4);
+    const turn = east ? arc(LOT_IN_X + R, z - R, R, Math.PI, Math.PI / 2) : arc(LOT_IN_X - R, z - R, R, 0, Math.PI / 2);
+    const path = finishSegs([{ pts: head }, { pts: corners }, { pts: [...turn, [sp.x, z]] }]);
+    // up to the turn west at zw it is the bay's own way out (outPath), the stretch every car of that bay takes: only what comes after is checked
+    let i = 0; while (i < path.zs.length - 1 && path.zs[i] > zw + 4.5) i++;
+    path.headL = path.ss[i];
+    return path;
+  }
   let spotList = null;
   const spotsCleared = () => (spotList || []).filter((s) => s.ok);
   function allSpots() {
@@ -141,10 +158,10 @@ export function createTraffic(bus, { world, render, player }) {
     return spotList;
   }
   /** Does a body len x wid driven along this path stay clear of every solid of the scene (the abandoned cars, the lamp post, the canopy)? */
-  function pathClear(path, len, wid) {
+  function pathClear(path, len, wid, from = 0) {
     const solids = world.colliders.filter((c) => !c.vehicle && !c.door && c.enabled !== false && c.min[1] <= 1.6 && c.max[1] >= 0.35);
     const rr = wid / 2 + 0.08, off = Math.max(0, len / 2 - wid / 2), p = { x: 0, z: 0, yaw: 0 };
-    for (let s = 0; s <= path.L; s += 0.5) {
+    for (let s = from; s <= path.L; s += 0.5) {
       at(path, s, p);
       const fx = Math.sin(p.yaw), fz = Math.cos(p.yaw);
       for (const o of [-off, 0, off]) {
@@ -235,6 +252,20 @@ export function createTraffic(bus, { world, render, player }) {
     if (v.lot) { v.path = v.lot.outP; return; }
     v.path = outPath(v.bx, v.north); v.span = [v.bx - v.len / 2, v.bx + v.len / 2 + 7];
   }
+  /**
+   * A vehicle standing in a pump bay drives straight to a reserved stall of the lot (a driver who has paid at the pump and goes into the shop) and parks there;
+   * from then on it is a lot vehicle (depart backs it out of the stall). The callbacks of the bay are dropped: the new owner sets its own.
+   * Returns false (and changes nothing) when no clear way from this bay to that stall is found.
+   */
+  function toLot(v, sp) {
+    if (!v || !v.bay || !sp) return false;
+    let path = null;
+    // (the way out of the bay, beside the island and under the canopy, is the one every car takes: only what comes after it is checked)
+    for (const zw of [-20.5, -22.5, -18.6]) { const p = bayLotPath(v.bx, v.north, sp, zw); if (pathClear(p, v.len, v.wid, p.headL)) { path = p; break; } }
+    if (!path) return false;
+    Object.assign(v, { bay: false, lot: sp, span: [0, 0], state: 'arriving', path, s: 0, speed: 0.4, fromBay: true, waited: 0, onParked: null, onGone: null });
+    return true;
+  }
   function remove(v) {
     v.state = 'gone';
     const i = vehicles.indexOf(v); if (i >= 0) vehicles.splice(i, 1);
@@ -272,7 +303,7 @@ export function createTraffic(bus, { world, render, player }) {
       if (v.state === 'parked') { aabb(v); continue; }
       const remain = v.path.L - v.s;
       const ix = Math.min(v.path.xs.length - 1, Math.round(v.s / 0.35));
-      const cruise = v.state === 'arriving' && v.s < 52 ? CRUISE : (v.state === 'leaving' && (v.path.xs[ix] > EXIT_X - 1 || v.lot) && v.path.zs[ix] < -26) ? CRUISE : LOT;
+      const cruise = v.state === 'arriving' && v.s < 52 && !v.fromBay ? CRUISE : (v.state === 'leaving' && (v.path.xs[ix] > EXIT_X - 1 || v.lot) && v.path.zs[ix] < -26) ? CRUISE : LOT;
       let target = cruise * wetK;
       if (v.path.rv && v.path.rv[Math.min(v.path.rv.length - 1, Math.round(v.s / 0.35))]) target = BACK;
       if (v.state === 'arriving') target = Math.min(target, Math.sqrt(2 * 2.2 * Math.max(0, remain)) + 0.4);
@@ -302,8 +333,8 @@ export function createTraffic(bus, { world, render, player }) {
     /** How far the way in to the bay of pump n is (the free pump nearest the entrance is the one with the shortest way). */
     routeLength: (n, capZ = -1.4) => inPath(bayX(n, capZ), isNorth(n)).L,
     routes: { inPath, outPath },
-    /** The parking lot: reserveLot(len, wid, pick) -> stall | null, releaseLot(stall), addLot({...}), lotAvailable(len, wid), lotStalls() */
-    reserveLot, releaseLot, addLot, lotAvailable, lotStalls: () => allSpots().filter((sp) => usable(sp, 4.3, 1.8)).map((sp) => sp.n),
+    /** The parking lot: reserveLot(len, wid, pick) -> stall | null, releaseLot(stall), addLot({...}), toLot(bayVehicle, stall) -> bool, lotAvailable(len, wid), lotStalls() */
+    reserveLot, releaseLot, addLot, toLot, lotAvailable, lotStalls: () => allSpots().filter((sp) => usable(sp, 4.3, 1.8)).map((sp) => sp.n),
     lotPaths: (n) => { const sp = allSpots().find((q) => q.n === n); return sp ? { inP: sp.inP, outP: sp.outP } : null; },
     /** Where a person gets out of a car standing in a stall: on its driver's side, on the walking line between the stalls. */
     lotDoor: (sp) => ({ x: sp.x, z: sp.z + (sp.dir[0] > 0 ? -1.4 : 1.4) }),

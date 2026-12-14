@@ -262,6 +262,64 @@ export function createUI(root, api) {
     });
   }
 
+  // ------------------------------------------------------------------ the drawer check (closing the till)
+  /**
+   * The closing of the till: the register counts the drawer by itself; the player only checks it and sets aside what is not money (a torn note, an old
+   * coin), one tap each, then closes. stock: the drawer by value (cents, the suspect pieces included); suspects: [{ value, label }] (pieces that look like
+   * money and are not); report: { fundo, vendas }. Resolves to the cents the player closes with (the drawer minus what was set aside), or null to go back.
+   */
+  function drawerCheck({ title = 'FECHAR O CAIXA', who = '', stock = {}, suspects = [], report = { fundo: 0, vendas: 0 } }) {
+    return new Promise((resolve) => {
+      const DEN = [10000, 5000, 2000, 1000, 500, 200, 100, 50, 25, 10, 5, 1];
+      const lab = (v) => (v >= 200 ? `R$ ${v / 100}` : v === 100 ? 'R$ 1' : `0,${String(v).padStart(2, '0')}`);
+      // what the drawer shows as plain money: the stock less the suspect pieces, which are shown on their own
+      const plain = { ...stock }; for (const q of suspects) plain[q.value] = Math.max(0, (plain[q.value] || 0) - 1);
+      const aside = suspects.map(() => false);
+      const total = DEN.reduce((a, d) => a + d * (stock[d] || 0), 0);
+      const counted = () => total - suspects.reduce((a, q, i) => a + (aside[i] ? q.value : 0), 0);
+      const expected = report.fundo + report.vendas;
+      const rows = () => (suspects.length ? [suspects.length, 2] : [2]);
+      let r = 0, c = suspects.length ? 0 : 1;
+      const isBtnRow = (row) => row === rows().length - 1;
+      const draw = () => {
+        const sr = suspects.length ? 0 : -1, br = rows().length - 1;
+        el.modal.innerHTML = `<div class="screen"><div class="box tray drawer"${shaky()}>
+          <h1>${esc(title)}</h1>
+          ${who ? `<p class="who">${esc(who)}</p>` : ''}
+          <div class="tray"><div class="pile">${DEN.filter((d) => plain[d] > 0).map((d) => `<i class="${d >= 200 ? 'n' : 'm'}">${lab(d)} <b>×${plain[d]}</b></i>`).join('') || '<i>gaveta vazia</i>'}</div></div>
+          ${suspects.length ? `<p class="who">${esc(suspects.length === 1 ? 'Uma peça não parece dinheiro. Toque para separar.' : 'Algumas peças não parecem dinheiro. Toque em cada uma para separar.')}</p>
+          <div class="row">${suspects.map((q, i) => `<button data-cell data-i="${i}" class="bad ${aside[i] ? 'aside' : ''} ${r === sr && c === i ? 'sel' : ''}">${esc(q.label)} ${lab(q.value)}<small>${aside[i] ? 'separada' : 'na gaveta'}</small></button>`).join('')}</div>` : ''}
+          <div class="sums"><span>Na gaveta <b class="tr">${S(money(counted()))}</b></span><span>Relatório (fundo ${S(money(report.fundo))} + vendas ${S(money(report.vendas))}) <b class="tr">${S(money(expected))}</b></span></div>
+          <div class="row"><button data-cell data-a="back" class="${r === br && c === 0 ? 'sel' : ''}">VOLTAR</button><button data-cell data-a="ok" class="go ${r === br && c === 1 ? 'sel' : ''}">FECHAR O CAIXA</button></div>
+        </div></div>`;
+      };
+      const finish = (v) => { closeModal(); resolve(v); };
+      const toggle = (i) => { aside[i] = !aside[i]; api.sfx(aside[i] ? 'nota' : 'ui_voltar'); draw(); };
+      const activate = () => {
+        if (!isBtnRow(r)) return toggle(c);
+        if (c === 1) { api.sfx('gaveta_abre'); finish(counted()); } else finish(null);
+      };
+      const h = {
+        handle(p) {
+          const R = rows();
+          if (p.k === 'nav') { if (p.dy) { r = (r + p.dy + R.length) % R.length; c = Math.min(c, R[r] - 1); } if (p.dx) c = (c + p.dx + R[r]) % R[r]; api.sfx('ui_mover'); draw(); }
+          else if (p.k === 'confirm') activate();
+          else if (p.k === 'back' || p.k === 'esc') finish(null);
+        },
+        click(cell) {
+          if (cell.dataset.i !== undefined) { r = 0; c = Number(cell.dataset.i); toggle(c); return; }
+          r = rows().length - 1; c = cell.dataset.a === 'ok' ? 1 : 0; activate();
+        },
+        hover(cell) {
+          const R = rows(); const nr = cell.dataset.i !== undefined ? 0 : R.length - 1, nc = cell.dataset.i !== undefined ? Number(cell.dataset.i) : cell.dataset.a === 'ok' ? 1 : 0;
+          if (nr !== r || nc !== c) { r = nr; c = nc; draw(); }
+        },
+      };
+      h.redraw = draw;
+      showModal('', h); draw();
+    });
+  }
+
   // ------------------------------------------------------------------ keypad (counting the drawer)
   // Digits shift in as cents (typing 4 0 0 0 0 gives R$ 400,00). pile: [[label, text]] shown as the drawer's contents.
   // ------------------------------------------------------------------ the desk calculator (1998): seven-segment display, big keys
@@ -609,7 +667,7 @@ export function createUI(root, api) {
     return false;
   }
   return {
-    setBright, setTitleLift, el, setPrompt, setObjective, setTotal, setCalendar, toast, nightCard, setFx, say, dialogue, openChange, keypad, menu, coach, setPrep, setClock, setGoal, setCarryHint, setArrow, sheetKeyAt, goalAt, choiceRowAt, controlsScreen, cardScreen, optionsScreen, punchCard, showSummary, showBalance, endingScreen, textPrompt, hookScreen, closeModal,
+    setBright, setTitleLift, el, setPrompt, setObjective, setTotal, setCalendar, toast, nightCard, setFx, say, dialogue, openChange, drawerCheck, keypad, menu, coach, setPrep, setClock, setGoal, setCarryHint, setArrow, sheetKeyAt, goalAt, choiceRowAt, controlsScreen, cardScreen, optionsScreen, punchCard, showSummary, showBalance, endingScreen, textPrompt, hookScreen, closeModal,
     toggleSheet, setSheetTab, get sheetOpen() { return sheetOpen; }, get trayOpen() { return trayOpen; }, showInventory, update, handle, dlgAdvance,
     get modalOpen() { return Boolean(modal) || dlg.open; }, get dialogueOpen() { return dlg.open; }, redrawModal: () => modal?.redraw?.(),
     hideHud(h) { el.hud.style.visibility = h ? 'hidden' : ''; el.vig.style.visibility = h ? 'hidden' : ''; },

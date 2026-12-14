@@ -28,8 +28,11 @@ export async function createWorld(r, { seed }) {
   const pumpRaw = {}, pumpShown = {};
   const baseOn = new Map(posto.lights.map((l) => [l.id, l.on]));
 
+  // the breaker board's door: shut until the player opens it (chores.js owns the action and the swing); the breakers answer only with it open
+  const board = { want: false, k: 0, get open() { return board.want && board.k > 0.6; } };
+
   const world = {
-    r, posto, group: posto.group, colliders: posto.colliders || [], lights: posto.lights || [], interactables: posto.interactables || [], areas, anchors, state,
+    board, r, posto, group: posto.group, colliders: posto.colliders || [], lights: posto.lights || [], interactables: posto.interactables || [], areas, anchors, state,
     boxes: posto.boxes || [], shelves: posto.shelves || [], doors: posto.doors || {},
     has: (n) => Boolean(anchors[n]),
     anchor: (n) => anchors[n] || null,

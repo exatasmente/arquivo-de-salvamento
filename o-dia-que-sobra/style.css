@@ -55,6 +55,9 @@ body { position: fixed; inset: 0; width: 100%; }
 .tray button { font: inherit; font-size: calc(14px * var(--ts, 1)); padding: 8px 10px; min-width: 56px; background: #20202a; color: #e8dfc4; border: 2px solid #444; cursor: pointer; }
 .tray button.n { background: #2a3a2a; } .tray button.m { background: #3a3420; border-radius: 14px; } .tray button.go { background: #4a3a14; }
 .tray button.sel { border-color: #e0b24a; color: #fff2c0; outline: 2px solid #000; }
+.drawer .pile i b { font-weight: normal; opacity: .85; } .drawer .sums { margin: 6px 0; }
+.tray button.bad { background: #3a2418; display: inline-flex; flex-direction: column; align-items: center; } .tray button.bad small { font-size: calc(10px * var(--ts, 1)); color: #c9a24a; }
+.tray button.bad.aside { background: #14141a; color: #8a8270; border-style: dashed; } .tray button.bad.aside small { color: #7acb7a; }
 /* touch controls */
 #touch { position: absolute; inset: 0; pointer-events: none; }
 #touch > * { pointer-events: auto; }

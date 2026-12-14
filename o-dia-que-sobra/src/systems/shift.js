@@ -1,18 +1,15 @@
 // ShiftSystem: opens and closes the night. The shift runs from 00:00 to 06:00 (90 s per hour). No new
 // customers arrive after 05:00, when the closing hour begins (closing.js: the clock slows to 3 real minutes, the shop door, the yard light and
 // the sign are shut off). At 05:50 the manager phones (the narrative system rings it). The till is closed once the closing is done (or at 06:00,
-// when the clock stops): the player counts the drawer, then the register's report is shown
+// when the clock stops): the register counts the drawer, the player checks it (setting aside a torn note or an old coin), then the report is shown
 // against it; a difference counts. Closing the till ends the night: the tasks not done are added up, the
 // manager closes the call, the night is saved on the card, and the summary shows the whole performance. The campaign rides on this:
 // the night's points go to the week, the sixth night closes the week (goal, salary) before the save, and the last night (24) does not
 // close at 06:00 the first time: the clock stops at 05:59 and the event `turno-dobrado` takes over (see events/turno-dobrado.js).
 import { mulberry32 } from '../rng.js';
 import { money } from '../util.js';
-import { DENOMS } from './cash.js';
 import { startOfNight } from './sanity.js';
 import { PREP_FROM } from './prep.js';
-
-const label = (v) => (v >= 100 ? `R$ ${v / 100}` : `${String(v).padStart(2, '0')} cent.`);
 
 export function createShift(bus, d) {
   const { time, progression, sanity, customers, tasks, events, narrative, inventory, player, world, ui, save, rules, data, cash, office, chores, medication, coffee, mirror, prep, branches, nonexistent } = d, closeHour = d.closing;
@@ -48,19 +45,16 @@ export function createShift(bus, d) {
   const servedAll = () => customers.blocking().length === 0;
   const startMsg = () => closeHour.missing();
 
-  /** Counts the drawer: first the player's count, then the register's report against it. */
+  /** Closes the till: the player checks the drawer the register counted, then the register's report against it. */
   async function closeCash() {
     if (!open || closing || counting || cash.closed) return;
     if (!servedAll()) { bus.emit('hint', 'Termine os atendimentos antes de fechar o caixa.'); return; }
     const why = startMsg(); if (why) { bus.emit('hint', why); return; }
     counting = true;
-    const pile = [];
-    for (const dn of DENOMS) if (cash.have(dn) > 0) pile.push([label(dn), `×${cash.have(dn)}`]);
-    if (cash.torn) pile.push(['Nota rasgada (não vale)', money(cash.torn)]);
-    const declared = await ui.keypad({
-      title: 'FECHAR O CAIXA',
-      lines: ['Conte o que está na gaveta, nota por nota e moeda por moeda.', 'Digite o valor contado. Notas rasgadas não contam.'],
-      pile, okLabel: 'CONTAR E FECHAR', calc: true,
+    // the register counts the drawer; the player checks it and sets aside what is not money, then closes
+    const declared = await ui.drawerCheck({
+      title: 'FECHAR O CAIXA', who: 'A registradora contou a gaveta. Confira e separe o que não é dinheiro.',
+      stock: cash.snapshot(), suspects: cash.suspects(), report: cash.report(),
     });
     if (declared === null) { counting = false; return; }
     const res = cash.close(declared);
@@ -75,7 +69,7 @@ export function createShift(bus, d) {
         title: 'CAIXA FECHADO', subtitle: 'Relatório contra a gaveta',
         lines: [
           `Fundo de caixa ${money(rep.fundo)} + vendas ${money(rep.vendas)} = esperado ${money(res.expected)}`,
-          `Você contou ${money(res.declared)}. Na gaveta há ${money(res.real)}.`,
+          res.miscount ? `Você fechou com ${money(res.declared)}. Em dinheiro de verdade, a gaveta tem ${money(res.real)}.` : `Na gaveta, em dinheiro: ${money(res.real)}.`,
           res.divergence ? `Divergência de ${money(res.divergence)} ${res.drawerGap > 0 ? '(sobrou)' : '(faltou)'}.` : 'Sem divergência.',
           verdict,
         ],

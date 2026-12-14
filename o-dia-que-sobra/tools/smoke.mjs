@@ -7,7 +7,8 @@
 // Environment: PLAYWRIGHT_CORE (path to playwright-core, default the installed package), CHROME (default /usr/bin/google-chrome), OUT_DIR (where the
 // screenshots go; none when unset), PACE (the bot's seconds of thinking per action, default 0.9), WALK (its m/s, default 2.8).
 // The bot cheats on nothing the game hides, except two things a person can see: it reads the value on the pump display before it
-// presses LIGAR, and it counts the drawer for the closing from the cash object (a person counts it by hand).
+// presses LIGAR, and at the closing it sets aside every piece of the drawer the game marks as not money (a person sees them the same way).
+import { launch } from '../../tools/browser.mjs';      // GPU when there is one, and the machine's queue of browsers
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -141,7 +142,6 @@ function installBot(cfg) {
   // --- the modals
   const $$ = (s) => [...document.querySelectorAll(s)];
   const clickCell = (el) => el.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true }));
-  function drawerCents() { return cash.real(); }
   function modalStep() {
     if (ui.dialogueOpen) { confirm(); wait(0.1); return true; }
     if (!ui.modalOpen) return false;
@@ -163,13 +163,12 @@ function installBot(cfg) {
       clickCell(document.querySelector('#modal [data-a=ok]')); step(3);
       return true;
     }
-    if (box.classList.contains('keypad')) {
-      if (title === 'FECHAR O CAIXA') {
-        for (const d of String(drawerCents())) { kd('Digit' + d); step(1); ku('Digit' + d); step(1); }
-        clickCell(document.querySelector('#modal [data-k=ok]')); step(3); return true;
-      }
-      clickCell(document.querySelector('#modal [data-k=back]')); step(3); return true;
+    if (box.classList.contains('drawer')) {
+      // the closing: set aside every piece that is not money, then close
+      for (const b of $$('#modal button.bad:not(.aside)')) { clickCell(b); step(1); }
+      clickCell(document.querySelector('#modal [data-a=ok]')); step(3); return true;
     }
+    if (box.classList.contains('keypad')) { clickCell(document.querySelector('#modal [data-k=back]')); step(3); return true; }
     if (/^MONITOR|^CÂMERAS/.test(title)) { kd('Escape'); step(1); ku('Escape'); step(2); return true; }
     // a menu: a choice that lets things go on (accept, allow, continue, next night)
     const cells = $$('#modal li[data-cell]');
@@ -256,11 +255,12 @@ function installBot(cfg) {
         if (world.posto.ladder?.at === t.id.slice(8)) { if (hold(lid, () => t.done, 8)) return true; }       // the ladder stands under it: climb and change the tube
         else if (use('escada-pegar', 'ladder')) return true;
       }
-      else if (t.kind === 'disjuntor') { const id = 'disj-' + t.id.slice(10); if (hold(id, () => !interaction.targets.get(id)?.enabled(), 5)) return true; }
+      else if (t.kind === 'disjuntor') { if (!world.board.open) { if (!world.board.want && use('quadro-porta', 'open the board')) return true; step(20); return true; } const id = 'disj-' + t.id.slice(10); if (hold(id, () => !interaction.targets.get(id)?.enabled(), 5)) return true; }
       else if (t.kind === 'bomba') { /* the jam is cleared when its car is served */ }
       else if (t.id === 'banheiro') { if (use('kit-limpeza', 'kit')) return true; }
       else if (t.kind === 'fechamento') {     // the closing hour: lock the shop door, put out the yard light and the sign
         if (t.id === 'fecha-porta') { if (customers.list.every((c) => c.kind !== 'walk') && use('trancar-loja', 'lock the shop')) return true; }
+        else if (!world.board.open) { if (!world.board.want && use('quadro-porta', 'open the board')) return true; step(20); return true; }
         else { const id = t.id === 'fecha-patio' ? 'fecha-disjuntor-patio' : 'placa-disjuntor'; if (hold(id, () => t.done, 4)) return true; }
       }
     }
@@ -1116,25 +1116,30 @@ async function prepCheck(browser, base, kind, tag) {
   // the till does not open before midnight, and nothing scary happens
   const early = await ev(() => { const G = window.__odq.game, B = window.__bot; const held = B.hold('caixa-registradora', () => G.cash.opened, 2); return { held, opened: G.cash.opened }; });
   ok(!early.opened, `${tag}: the till does not open before 00:00 (${JSON.stringify(early)})`);
-  // the bot does the whole preparation, its own way and at a person's pace, until the clock reaches 00:00 (the clock is the game's: 3 real minutes)
+  // the bot does the whole preparation, its own way and at a person's pace; with everything done the till opens at once and opening it starts the shift
+  // (no waiting for the clock to reach 00:00; the clock is the game's: 3 real minutes)
   const run = await ev(async () => {
     const G = window.__odq.game, B = window.__bot; const seen = { events: 0, sun: false, cars: 0 };
     G.bus.on('event:seen', () => { seen.events++; });
-    let n = 0, punchedAt = null, doneAt = null;
-    while (G.time.minutes < 0 && n++ < 3000) {
+    let n = 0, punchedAt = null, doneAt = null, readyAt = null, openedAt = null, readyObj = null;
+    while (!G.cash.opened && G.time.minutes < 0 && n++ < 3000) {
+      if (readyAt === null && G.interaction.targets.get('caixa-registradora').enabled()) { readyAt = G.time.text(); readyObj = document.getElementById('objective').textContent; }
       const a = B.decide(); if (!a) B.step(20);
+      if (G.cash.opened && openedAt === null) openedAt = { before: readyAt, after: G.time.text(), prep: G.prep.on };
       if (G.prep.punched && punchedAt === null) punchedAt = G.time.text();
       if (G.entity.state !== 'ausente') seen.sun = true;
       if (G.customers.list.length) seen.cars++;
       if (G.tasks.prepList().every((t) => t.done) && doneAt === null) doneAt = G.time.text();
       await new Promise((r) => setTimeout(r, 0));
     }
-    return { t: G.time.text(), punchedAt, doneAt, seen, left: G.tasks.prepList().filter((t) => !t.done).map((t) => t.id), naoFeitas: G.progression.night.naoFeitas, pts: G.progression.night.pontos, tarefas: G.progression.night.tarefas };
+    return { t: G.time.text(), punchedAt, doneAt, readyAt, readyObj, openedAt, seen, left: G.tasks.prepList().filter((t) => !t.done).map((t) => t.id), naoFeitas: G.progression.night.naoFeitas, pts: G.progression.night.pontos, tarefas: G.progression.night.tarefas };
   });
+  ok(run.readyAt && run.readyAt.startsWith('23:') && run.doneAt && /Abra o caixa/.test(run.readyObj || ''), `${tag}: with the preparation done at ${run.doneAt} the till can be opened at once (${run.readyAt}, "${run.readyObj}")`);
+  ok(run.openedAt && run.openedAt.after === '00:00' && !run.openedAt.prep, `${tag}: opening the till before midnight starts the shift there and then (${JSON.stringify(run.openedAt)})`);
   ok(run.punchedAt && run.left.length === 0 && run.naoFeitas === 0, `${tag}: the whole preparation done before 00:00 (punched ${run.punchedAt}, all done ${run.doneAt}; left ${run.left.join(', ') || 'none'}): no task counts as not done (${run.tarefas} tasks, ${run.pts} points)`);
   ok(run.seen.events === 0 && !run.seen.sun && run.seen.cars === 0, `${tag}: no customers, no cars and no scare events during the preparation (${JSON.stringify(run.seen)})`);
-  const mid = await ev(async () => { const G = window.__odq.game, B = window.__bot; for (let i = 0; i < 400 && G.time.minutes < 0.5; i++) { G.step(1 / 60); if (i % 40 === 0) await new Promise((r) => setTimeout(r, 0)); } return { t: G.time.text(), till: G.interaction.targets.get('caixa-registradora').enabled(), obj: document.getElementById('objective').textContent, abrir: G.tasks.list.some((x) => x.id === 'abrir-caixa'), prepLine: document.querySelector('#calhud i').hidden, customersOn: true }; });
-  ok(mid.till && mid.abrir && mid.prepLine && /Abra o caixa/.test(mid.obj), `${tag}: at 00:00 the till can be opened, the task appears and the preparation line leaves the HUD (${JSON.stringify(mid)})`);
+  const mid = await ev(async () => { const G = window.__odq.game; for (let i = 0; i < 60; i++) G.step(1 / 60); return { t: G.time.text(), opened: G.cash.opened, abrir: G.tasks.list.find((x) => x.id === 'abrir-caixa')?.done, prepLine: document.querySelector('#calhud i').hidden }; });
+  ok(mid.opened && mid.abrir && mid.prepLine, `${tag}: the till is open, its task done and the preparation line has left the HUD (${JSON.stringify(mid)})`);
   await shot(page, `smoke6-meia-noite-${tag}`);
   await ev(() => { const G = window.__odq.game; for (let i = 0; i < 60 * 45; i++) G.step(1 / 60); Object.assign(G.player.st, { x: 8, z: 7, yaw: 0, pitch: 0 }); G.step(1 / 60); window.__odq.advance(2); });
   await shot(page, `smoke6-loja-0030-${tag}`);
@@ -1210,6 +1215,7 @@ async function lastNightCheck(browser, base, kind, tag) {
       B.untilOpen(); out.open = G.time.text();
       G.customers.clear(); G.customers.enable(false); G.player.st.x = 8; G.player.st.z = 6; G.player.st.yaw = 0;
       G.time.skip(300.2 - G.time.minutes); for (let i = 0; i < 10; i++) G.step(1 / 60); out.closing = G.closing.on; out.tillClosed = G.closing.tillReady();
+      G.world.board.want = true; G.world.board.k = 1;                                      // (the board's door: opened, as the player does first)
       if (early) B.hold('placa-disjuntor', () => !G.world.posto.breakers.isOn('placa'), 4);      // the sign is part of the closing: switched off before the call
       G.time.skip(359 - G.time.minutes + 0.2); for (let i = 0; i < 90; i++) G.step(1 / 60);
       out.stopped = G.time.text(); out.event = G.events.active ? Boolean(G.events.active.length ?? G.events.active) : null;
@@ -1717,79 +1723,35 @@ async function hoseFilmCheck(browser, base, tag) {
   await ctx.close();
 }
 
-/** The calculator of the closing: opened and closed without leaving the closing, used with the keyboard, the pad and touch, fits the phone, and fills nothing by itself. */
-async function calcCheck(browser, base, kind, tag) {
-  const touch = kind === 'mobile';
+/** The closing of the till: the register counts the drawer, the player sets aside what is not money with a tap and closes; nothing is typed. */
+async function drawerCheckRun(browser, base, kind, tag) {
   const { page, errs, ctx } = await openPage(browser, base, kind, 'debug=day:3&manual&silent&skiptutorial&nointro');
   await page.waitForFunction(() => window.__odq?.game?.state === 'play', null, { timeout: 90000 });
   await botInstall(page);
   const ev = (fn, arg) => page.evaluate(fn, arg);
-  // the closing, the real way: the till is open, it is six o'clock, and the player uses the register
+  // the closing, the real way: the till is open, a torn note went in, it is six o'clock, and the player uses the register
   const opened = await ev(async () => {
     const G = window.__odq.game, B = window.__bot;
-    B.hold('caixa-registradora', () => G.cash.opened, 4); G.customers.clear(); G.time.skip(360 - G.time.minutes + 1); B.step(30);
-    const used = B.use('caixa-registradora', 'close'); for (let i = 0; i < 20 && !document.querySelector('#modal .keypad'); i++) { B.step(2); await new Promise((r) => setTimeout(r, 0)); }
-    return { used, title: document.querySelector('#modal h1')?.textContent, calcKey: Boolean(document.querySelector('#modal [data-k=calc]')) };
+    B.hold('caixa-registradora', () => G.cash.opened, 4); G.customers.clear();
+    G.cash.receive(2000, true, 'Nota rasgada'); G.cash.ring(2000);
+    G.time.skip(360 - G.time.minutes + 1); B.step(30);
+    const used = B.use('caixa-registradora', 'close'); for (let i = 0; i < 20 && !document.querySelector('#modal .drawer'); i++) { B.step(2); await new Promise((r) => setTimeout(r, 0)); }
+    return { used, title: document.querySelector('#modal h1')?.textContent, bad: document.querySelectorAll('#modal button.bad').length, noKeypad: !document.querySelector('#modal .keypad'), real: G.cash.real() };
   });
-  ok(opened.title === 'FECHAR O CAIXA' && opened.calcKey, `${tag}: the closing opens with a CALCULADORA key (${JSON.stringify(opened)})`);
-  const lcd = () => ev(() => document.querySelector('#modal .lcd')?.dataset.v ?? null);
-  const kdisp = () => ev(() => document.querySelector('#modal .kdisp')?.textContent.replace(/\s+/g, ' ').trim());
-  const clickSel = (sel) => ev((sel) => { const e = document.querySelector(sel); e.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true })); }, sel);
-  await clickSel('#modal [data-k=calc]');
-  ok(await ev(() => Boolean(document.querySelector('#modal .box.calc')) && document.querySelectorAll('#modal .lcd svg').length === 10), `${tag}: the calculator opens beside the keypad with a ten-cell seven-segment display`);
-  await shot(page, `smoke2-calculadora-${tag}`);
-  // fits the screen, and does not cover the value field
-  const geo = await ev(() => { const r = (s) => { const b = document.querySelector(s).getBoundingClientRect(); return { l: b.left, t: b.top, r: b.right, b: b.bottom }; }; return { calc: r('#modal .box.calc'), pad: r('#modal .box.keypad'), disp: r('#modal .kdisp'), vw: innerWidth, vh: innerHeight }; });
-  const inside = (g) => g.l >= -1 && g.r <= geo.vw + 1 && g.t >= -1 && g.b <= geo.vh + 1;
-  const overlap = (a, b) => !(a.r <= b.l || b.r <= a.l || a.b <= b.t || b.b <= a.t);
-  ok(inside(geo.calc) && inside(geo.pad), `${tag}: the keypad and the calculator both fit ${geo.vw}x${geo.vh}`);
-  ok(!overlap(geo.calc, geo.disp), `${tag}: the calculator does not cover the value field`);
-  if (!touch) {
-    // the keyboard: 12 x 3 + 4 = 40 (Enter also does =), Backspace, C
-    for (const k of ['1', '2', '*', '3', '+', '4', '=']) await page.keyboard.press(k);
-    ok((await lcd()) === '40', `${tag}: keyboard 12 * 3 + 4 = gives ${await lcd()}`);
-    await page.keyboard.press('Backspace'); await page.keyboard.press('Backspace');
-    for (const k of ['9', '/', '3', 'Enter']) await page.keyboard.press(k);
-    ok((await lcd()) === '3', `${tag}: Backspace, 9 / 3 Enter gives ${await lcd()}`);
-    await page.keyboard.press('c'); ok((await lcd()) === '0', `${tag}: C clears it`);
-    for (const k of ['1', '0', '/', '0', '=']) await page.keyboard.press(k);
-    ok((await lcd()) === 'E', `${tag}: dividing by zero shows E`);
-    await page.keyboard.press('c');
-    for (const k of ['2', '.', '5', '*', '4', '=']) await page.keyboard.press(k);
-    ok((await lcd()) === '10', `${tag}: decimals, 2.5 * 4 = ${await lcd()}`);
-    // Tab: the keyboard goes back to the count, the calculator keeps its number; the count is typed by the player
-    await page.keyboard.press('Tab');
-    for (const k of ['4', '0', '0', '0']) await page.keyboard.press(k);
-    await advance(page, 2);
-    ok((await kdisp()) === 'R$ 40,00' && (await lcd()) === '10', `${tag}: the count is typed by hand and the result fills nothing (count "${await kdisp()}", calculator ${await lcd()})`);
-    // closing and opening again without leaving the closing: the count stays
-    await clickSel('#modal [data-k=calc]');
-    ok(await ev(() => !document.querySelector('#modal .box.calc') && Boolean(document.querySelector('#modal .keypad'))), `${tag}: the calculator closes and the closing is still there`);
-    ok((await kdisp()) === 'R$ 40,00', `${tag}: ...with the typed count kept (${await kdisp()})`);
-    await page.keyboard.press('c');
-    ok(await ev(() => Boolean(document.querySelector('#modal .box.calc'))), `${tag}: the C key opens the calculator again`);
-    // the pad: LB moves between the panels, the d-pad moves on the keys, A presses
-    const pd = await ev(() => { const B = window.__bot; B.padPress(4); const f1 = document.querySelector('#modal .box.calc.focus') ? 'calc' : 'pad'; B.padPress(4); const f2 = document.querySelector('#modal .box.calc.focus') ? 'calc' : 'pad'; B.padPress(0); const a = document.querySelector('#modal .lcd').dataset.v; B.padPress(15); B.padPress(0); const b = document.querySelector('#modal .lcd').dataset.v; return { f1, f2, a, b }; });
-    ok(pd.f1 === 'pad' && pd.f2 === 'calc' && pd.a === '7' && pd.b === '78', `${tag}: with a pad, LB changes panel, the d-pad moves and A presses (${JSON.stringify(pd)})`);
-    // Esc closes only the calculator
-    await page.keyboard.press('Escape');
-    ok(await ev(() => !document.querySelector('#modal .box.calc') && Boolean(document.querySelector('#modal .keypad'))), `${tag}: Esc closes the calculator, not the closing`);
-  } else {
-    // touch: tap the keys of the calculator and of the keypad
-    for (const k of ['1', '2', '*', '3', '+', '4', '=']) await clickSel(`#modal [data-calc="${k}"]`);
-    ok((await lcd()) === '40', `${tag}: touch 12 x 3 + 4 = gives ${await lcd()}`);
-    for (const k of ['4', '0', '0', '0']) await clickSel(`#modal [data-k="${k}"]`);
-    ok((await kdisp()) === 'R$ 40,00' && (await lcd()) === '40', `${tag}: the count is typed on the keypad and the calculator result stays apart (count "${await kdisp()}")`);
-    await shot(page, `smoke2-calculadora-contagem-${tag}`);
-    await clickSel('#modal [data-calc="close"]');
-    ok(await ev(() => !document.querySelector('#modal .box.calc') && Boolean(document.querySelector('#modal .keypad'))), `${tag}: FECHAR closes the calculator and the closing stays`);
-  }
-  // and the closing goes on: the count is confirmed
-  await clickSel('#modal [data-k=ok]');
+  ok(opened.title === 'FECHAR O CAIXA' && opened.bad === 1 && opened.noKeypad, `${tag}: the closing opens as a drawer check, with the torn note to set aside and nothing to type (${JSON.stringify(opened)})`);
+  const shown = () => ev(() => document.querySelector('#modal .sums b')?.textContent.trim());
+  const before = await shown();
+  await ev(() => document.querySelector('#modal button.bad').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true })));
+  const after = await shown();
+  ok(before !== after && await ev(() => Boolean(document.querySelector('#modal button.bad.aside'))), `${tag}: a tap sets the torn note aside and the count follows (${before} -> ${after})`);
+  await shot(page, `smoke2-fechamento-${tag}`);
+  const geo = await ev(() => { const b = document.querySelector('#modal .drawer').getBoundingClientRect(); return { l: b.left, t: b.top, r: b.right, b: b.bottom, vw: innerWidth, vh: innerHeight }; });
+  ok(geo.l >= -1 && geo.r <= geo.vw + 1 && geo.t >= -1 && geo.b <= geo.vh + 1, `${tag}: the drawer check fits ${geo.vw}x${geo.vh}`);
+  await ev(() => document.querySelector('#modal [data-a=ok]').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true })));
   await ev(async () => { for (let i = 0; i < 40; i++) { await new Promise((r) => setTimeout(r, 0)); } });
-  const after = await ev(() => document.querySelector('#modal h1')?.textContent);
-  ok(/CAIXA FECHADO/.test(after || ''), `${tag}: the count typed by the player closes the till (${after})`);
-  ok(errs.length === 0, `${tag}: console clean (calculator) (${errs.slice(0, 3).join(' | ')})`);
+  const res = await ev(() => ({ h: document.querySelector('#modal h1')?.textContent, text: document.querySelector('#modal')?.textContent || '' }));
+  ok(/CAIXA FECHADO/.test(res.h || '') && !/Ficou na conta/.test(res.text), `${tag}: with the torn note set aside the till closes without a miscount (${res.h})`);
+  ok(errs.length === 0, `${tag}: console clean (drawer check) (${errs.slice(0, 3).join(' | ')})`);
   await ctx.close();
 }
 
@@ -1874,7 +1836,7 @@ async function closingCheck(browser, base, kind, tag) {
   }
 }
 
-/** Item 19: a car that only buys parks in a stall (never at a pump); a car that fuels and buys leaves the car while it fuels, the car moves to a stall, the counter charges fuel and products together. */
+/** Item 19: a car that only buys parks in a stall (never at a pump); a car that fuels and buys pays the fuel at the pump, drives from the bay to a stall, and the driver walks into the shop, where only the products are charged. */
 async function carCheck(browser, base, kind, tag) {
   const { page, errs, ctx } = await openPage(browser, base, kind, 'debug=day:3&manual&silent&skiptutorial&nointro');
   await page.waitForFunction(() => window.__odq?.game?.state === 'play', null, { timeout: 90000 });
@@ -1894,57 +1856,58 @@ async function carCheck(browser, base, kind, tag) {
     return out;
   });
   ok(a.spawned && a.byCar && a.spot >= 1 && a.parked && a.onFoot && a.pumpBay === 0 && a.left, `${tag}: a customer who only buys parks in stall ${a.spot}, walks to the shop and leaves, and no car takes a pump (${JSON.stringify(a)})`);
-  // ---- fuels and buys
+  // ---- fuels and buys: the fuel is paid at the pump, the car leaves the bay for a stall (never by the highway), the driver gets out there and goes in
   const b = await ev(async () => {
     const G = window.__odq.game, B = window.__bot, out = { tl: [] };
     G.customers.clear(); G.customers.enable(false);
     const tipo = G.data.cast.tipos.find((t) => t.id === 'terno-gasto');
     const c = G.customers.spawnCar({ tipo, seed: 77 }); out.spawned = Boolean(c);
     const sales0 = G.cash.sales, ptsF = G.progression.night.abastecimentos, ptsV = G.progression.night.vendas;
-    let last = '', atPumpOnly = true, sawAway = false, carMoved = false, fuelPaidAtPump = false;
+    let last = '', walker = null, waitedFuel = false, minZ = 99, paidAtPump = null;
     for (let n = 0; n < 6000; n++) {
       const a = B.decide(); if (!a) B.step(20);
       const w = G.customers.list.find((q) => q.kind === 'walk');
-      if (c.away) sawAway = true;
-      if (w && w.fuelOf && w.car && w.spot && !G.customers.list.includes(c)) carMoved = true;
-      const sig = `${c.state}${c.away ? '/away' : ''}${c.done ? '/done' : ''}|${w ? w.state : '-'}`; if (sig !== last) { out.tl.push(sig); last = sig; }
+      if (w && !walker) { walker = w; out.walkerBornAfterPay = c.done; out.walkerFuel = Boolean(w.fuelOf); out.fromBay = Boolean(w.veh && w.veh.fromBay); paidAtPump = G.cash.sales - sales0; }
+      if (w && w.state === 'waitfuel') waitedFuel = true;
+      if (walker && walker.car && walker.inCar && walker.state === 'driving') minZ = Math.min(minZ, walker.car.root.position.z);
+      const sig = `${G.customers.list.includes(c) ? c.state + (c.done ? '/done' : '') : 'car-gone'}|${w ? w.state : '-'}`; if (sig !== last) { out.tl.push(sig); last = sig; }
       await new Promise((r) => setTimeout(r, 0));
       if (!G.customers.list.length) break;
     }
-    out.sawAway = sawAway; out.carMoved = carMoved;
-    out.fuelCents = Math.round(c.typed); out.sold = G.cash.sales - sales0;
+    out.waitedFuel = waitedFuel; out.offHighway = minZ > -26;
+    out.parkedSpot = walker && walker.spot ? walker.spot.n : null;
+    out.fuelCents = Math.round(c.typed); out.paidAtPump = paidAtPump; out.sold = G.cash.sales - sales0;
     out.abast = G.progression.night.abastecimentos - ptsF; out.vendas = G.progression.night.vendas - ptsV; out.errors = G.progression.night.erros;
     out.gone = G.customers.list.length === 0;
     return out;
   });
-  ok(b.spawned && b.sawAway && b.carMoved, `${tag}: the driver of a car that fuels and buys leaves it while it fuels, and the car parks in a stall (${b.tl.join(' > ')})`);
-  ok(b.sold > b.fuelCents && b.sold - b.fuelCents > 0 && b.abast === 1 && b.vendas === 1 && b.errors === 0 && b.gone, `${tag}: the counter charged the fuel (R$ ${b.fuelCents / 100}) and the products together (R$ ${b.sold / 100} in all), one fuelling and one sale counted, nothing left over`);
-  // ---- the bill shows the fuel: the scanner, the tray and the label count "Bomba N" and "Produtos" together; the right change draws no complaint, the wrong one draws the right one
+  ok(b.spawned && b.walkerBornAfterPay && !b.walkerFuel && !b.waitedFuel && b.fromBay && b.offHighway && b.parkedSpot, `${tag}: a car that fuels and buys pays at the pump first, then drives from the bay to stall ${b.parkedSpot} and the driver walks in (${b.tl.join(' > ')}) ${JSON.stringify({ fromBay: b.fromBay, offHighway: b.offHighway, waitedFuel: b.waitedFuel })}`);
+  ok(b.paidAtPump === b.fuelCents && b.sold > b.fuelCents && b.abast === 1 && b.vendas === 1 && b.errors === 0 && b.gone, `${tag}: the pump charged the fuel (R$ ${b.fuelCents / 100}), the counter only the products (R$ ${(b.sold - b.fuelCents) / 100}), one fuelling and one sale counted, nothing left over`);
+  // ---- the two bills apart: the pump's has the fuel, the counter's only the products; the right change draws no complaint, the wrong one at the pump draws one
   // (a page of its own: the night's clock is short, and the two runs below spend it)
   const bp = await openPage(browser, base, kind, 'debug=day:3&manual&silent&skiptutorial&nointro');
   await bp.page.waitForFunction(() => window.__odq?.game?.state === 'play', null, { timeout: 90000 });
   await botInstall(bp.page);
   const bill = async (wrong) => bp.page.evaluate(async (wrong) => {
-    const G = window.__odq.game, B = window.__bot, out = { says: [], hud: [], lines: null, tray: null };
+    const G = window.__odq.game, B = window.__bot, out = { says: [], trays: [] };
     G.customers.clear(); G.customers.enable(false);
-    const oc = G.ui.openChange, os = G.ui.say, ot = G.ui.setTotal;
-    G.ui.openChange = (o) => { if (!out.tray) { out.tray = { total: o.total, paid: o.paid }; out.lines = o.lines; } return wrong ? Promise.resolve({ sum: o.paid - o.total - 500, pieces: [] }) : oc(o); };
+    const oc = G.ui.openChange, os = G.ui.say;
+    G.ui.openChange = (o) => { out.trays.push({ total: o.total, paid: o.paid, lines: o.lines || null }); return wrong && out.trays.length === 1 ? Promise.resolve({ sum: o.paid - o.total - 500, pieces: [] }) : oc(o); };
     G.ui.say = (...a) => { out.says.push(String(a[1])); return os(...a); };
-    G.ui.setTotal = (t) => { out.hud.push(t && typeof t === 'object' ? t.lines.map((l) => l.join(' ')).join(' | ') + ' | ' + t.total : t); return ot(t); };
     const tipo = G.data.cast.tipos.find((t) => t.id === 'terno-gasto');
     let c = null; for (let k = 0; k < 20 && !c; k++) { c = G.customers.spawnCar({ tipo, seed: 77 }); if (!c) B.step(120); } const err0 = G.progression.night.erros;
     for (let n = 0; n < 6000; n++) { if (!B.decide()) B.step(20); await new Promise((r) => setTimeout(r, 0)); if (!G.customers.list.length) break; }
-    G.ui.openChange = oc; G.ui.say = os; G.ui.setTotal = ot;
+    G.ui.openChange = oc; G.ui.say = os;
     const F = G.data.customers.falas, E = tipo.reacoes.erro.falas;
     out.fuel = Math.round(c.cents); out.errors = G.progression.night.erros - err0;
     out.complained = out.says.filter((t) => [...E, ...F.troco_curto, ...F.troco_longo, ...F.faltou, ...F.passou].includes(t));
     return out;
   }, wrong);
   const rb = await bill(false);
-  ok(rb.errors === 0 && rb.complained.length === 0 && rb.tray && rb.tray.total > rb.fuel && rb.lines && /^Bomba \d/.test(rb.lines[0][0]) && rb.lines[1][0] === 'Produtos' && rb.hud.some((h) => /Bomba \d R\$ 40,00 \| Produtos/.test(String(h))), `${tag}: fuel and shop on one bill, the right change draws no complaint and the tray and the scanner show "Bomba" and "Produtos" (${JSON.stringify(rb)})`);
+  ok(rb.errors === 0 && rb.complained.length === 0 && rb.trays.length === 2 && rb.trays[0].total === rb.fuel && !rb.trays[1].lines && rb.trays[1].total > 0, `${tag}: fuel at the pump and products at the counter, two bills, the right change draws no complaint (${JSON.stringify(rb.trays)})`);
   const wb = await bill(true);
-  ok(wb.errors === 1 && wb.complained.length === 1, `${tag}: change that is R$ 5 short on that bill draws exactly one complaint (${JSON.stringify({ errors: wb.errors, complained: wb.complained })})`);
-  ok(bp.errs.length === 0, `${tag}: console clean (the bill) (${bp.errs.slice(0, 3).join(' | ')})`);
+  ok(wb.errors === 1 && wb.complained.length === 1, `${tag}: change that is R$ 5 short at the pump draws exactly one complaint (${JSON.stringify({ errors: wb.errors, complained: wb.complained })})`);
+  ok(bp.errs.length === 0, `${tag}: console clean (the bills) (${bp.errs.slice(0, 3).join(' | ')})`);
   await bp.ctx.close();
   // ---- fuels only: the pump charges, nobody goes to the shop
   const d = await ev(async () => {
@@ -2157,7 +2120,7 @@ async function fullCheck(browser, base, kind, full) {
   await shot(page, `smoke-noite7-${tag}`);
   ok(errs.length === 0, `${tag}: console clean through the week turn (${errs.slice(0, 3).join(' | ')})`);
   await ctx.close();
-  if (!full) { await roundTwo(browser, base, kind, tag); await dropCheck(browser, base, kind, tag); await calcCheck(browser, base, kind, tag); await doorDropCheck(browser, base, kind, tag); await overlapCheck(browser, base, kind, tag); await prepCheck(browser, base, kind, tag); await tutorialCheck(browser, base, kind, tag); await phoneCheck(browser, base, kind, tag); await closingCheck(browser, base, kind, tag); await carCheck(browser, base, kind, tag); await reasonCheck(browser, base, kind, tag); await dawnCheck(browser, base, kind, tag); await hoseCheck(browser, base, kind, tag); await menuCheck(browser, base, kind, tag); return; }
+  if (!full) { await roundTwo(browser, base, kind, tag); await dropCheck(browser, base, kind, tag); await drawerCheckRun(browser, base, kind, tag); await doorDropCheck(browser, base, kind, tag); await overlapCheck(browser, base, kind, tag); await prepCheck(browser, base, kind, tag); await tutorialCheck(browser, base, kind, tag); await phoneCheck(browser, base, kind, tag); await closingCheck(browser, base, kind, tag); await carCheck(browser, base, kind, tag); await reasonCheck(browser, base, kind, tag); await dawnCheck(browser, base, kind, tag); await hoseCheck(browser, base, kind, tag); await menuCheck(browser, base, kind, tag); return; }
 
   // ---- endings: 2 (the second goal lost, played) and 4 (the Sun reaches a player who stops in the dark)
   ({ page, errs, ctx } = await openPage(browser, base, kind, 'debug=miss:1,day:12&manual&silent&skiptutorial&nointro'));
@@ -2183,7 +2146,7 @@ async function fullCheck(browser, base, kind, full) {
   await lockCheck(browser, base, kind, tag);
   await roundTwo(browser, base, kind, tag);
   await dropCheck(browser, base, kind, tag);
-  await calcCheck(browser, base, kind, tag);
+  await drawerCheckRun(browser, base, kind, tag);
   await doorDropCheck(browser, base, kind, tag);
   await overlapCheck(browser, base, kind, tag);
   await entityCheck(browser, base, kind, tag);
@@ -2216,7 +2179,7 @@ async function fullCheck(browser, base, kind, full) {
 
 const srv = await serve();
 const base = `http://127.0.0.1:${srv.address().port}`;
-const browser = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', headless: true, args: ['--autoplay-policy=no-user-gesture-required', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+const browser = await launch(chromium, { executablePath: process.env.CHROME || '/usr/bin/google-chrome', headless: true, args: ['--autoplay-policy=no-user-gesture-required', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
 try {
   if (ARGS[0] === '--balance') await balance(browser, base, ARGS.slice(1).map(Number));
   else if (ARGS[0] === '--mobile') await fullCheck(browser, base, 'mobile', false);
@@ -2237,7 +2200,7 @@ try {
   else if (ARGS[0] === '--menu') { await menuCheck(browser, base, 'desktop', 'desktop'); await menuCheck(browser, base, 'mobile', 'celular'); }
   else if (ARGS[0] === '--hud') { await hudCheck(browser, base, [[390, 844, '390x844'], [844, 390, '844x390'], [1920, 1080, '1920x1080']]); }
   else if (ARGS[0] === '--hose') { await hoseCheck(browser, base, 'desktop', 'desktop'); await hoseCheck(browser, base, 'mobile', 'celular'); await hoseFilmCheck(browser, base, 'desktop'); }
-  else if (ARGS[0] === '--calc') { await calcCheck(browser, base, 'desktop', 'desktop'); await calcCheck(browser, base, 'mobile', 'celular'); }
+  else if (ARGS[0] === '--drawer') { await drawerCheckRun(browser, base, 'desktop', 'desktop'); await drawerCheckRun(browser, base, 'mobile', 'celular'); }
   else if (ARGS[0] === '--drops') { await dropCheck(browser, base, 'desktop', 'desktop'); if (!process.env.ONLYDESK) await dropCheck(browser, base, 'mobile', 'celular'); }
   else if (ARGS[0] === '--round2') { await roundTwo(browser, base, 'desktop', 'desktop'); await roundTwo(browser, base, 'mobile', 'celular'); }
   else if (ARGS[0] === '--lock') await lockCheck(browser, base, 'desktop', 'desktop');

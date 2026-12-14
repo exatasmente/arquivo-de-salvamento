@@ -24,7 +24,6 @@ export function createChores(bus, { world, render, interaction, inventory, progr
   let bathroom = null;                   // { side, steps: {pia, espelho, chao}, ... }
   let busyBathroom = false;
   const floorBags = new Map();           // bags the player let go of: task id -> { mesh, tid }
-  let boardT = 0;
   const onde = (a) => cfg.onde[a] || a;
 
   const hands = () => inventory.carry;
@@ -261,7 +260,18 @@ export function createChores(bus, { world, render, interaction, inventory, progr
   }
 
   // ------------------------------------------------------------------ breakers (the board in the back; the dark)
-  const board = { open: 0 };
+  // The board has a door: it is opened (and shut) with its own action, and only with it open are the breakers within reach.
+  const board = world.board;
+  const boardBox = () => boxOf('quadro-forca', 0.04);
+  if (world.interactable('quadro-forca')) {
+    register({
+      id: 'quadro-porta', reach: 2.6, priority: 1.2,
+      aim: () => ({ box: boardBox() }),
+      enabled: () => true,
+      label: () => ({ text: board.want ? 'Fechar o quadro de força' : 'Abrir o quadro de força' }),
+      tap: () => { board.want = !board.want; bus.emit('sfx', board.want ? 'porta_abre' : 'porta_fecha', { pos: world.at('quadroForca', 1.3).toArray(), gain: 0.5 }); },
+    });
+  }
   const down = [];                       // areas tripped, oldest first
   /** `which`: a given area to trip (the blackout of the canopy), or null to draw one. */
   function spawnBreaker(which = null) {
@@ -274,10 +284,10 @@ export function createChores(bus, { world, render, interaction, inventory, progr
     register(workTarget({
       id: 'disj-' + a, reach: 2.6, priority: 3,
       aim: () => ({ box: boxOf('disjuntor-' + a, 0.05) }),
-      enabled: () => !br.isOn(a),
+      enabled: () => !br.isOn(a) && board.open,
       idle: () => null,
       text: `Religar o disjuntor: ${BREAKER_NAME[a]} (segure)`, seconds: M.disjuntorSegundos, sfx: 'disjuntor', sfxEvery: 0.9,
-      get: () => S.p, set: (v) => { S.p = v; boardT = 1.2; },
+      get: () => S.p, set: (v) => { S.p = v; },
       done: () => { br.setOn(a, true); down.splice(down.indexOf(a), 1); unreg(owner.ids); active.delete(taskId); bus.emit('sfx', 'disjuntor', {}); tasks.done(taskId); done('tarefa'); },
     }), owner.ids);
     active.set(taskId, { kind: 'disjuntor', owner, undo() { br.setOn(a, true); unreg(owner.ids); const i = down.indexOf(a); if (i >= 0) down.splice(i, 1); } });
@@ -287,8 +297,6 @@ export function createChores(bus, { world, render, interaction, inventory, progr
     bus.emit('incident', 'falta-de-energia', { where: BREAKER_NAME[a] });
     return true;
   }
-  // the board's door swings open while someone works on it, and stays a moment
-  let boardT0 = 0;
 
   // ------------------------------------------------------------------ pump valve (a jammed pump)
   function spawnPump() {
@@ -402,10 +410,8 @@ export function createChores(bus, { world, render, interaction, inventory, progr
     ladder?.stow(); if (ladder) { ladder.root.visible = true; ladder.collider.enabled = true; }
     showKit(true);
     player.st.liftTo = 0; busyBathroom = false;
-    board.open = 0; world.state.quadroAberto = 0; boardT = 0;
+    board.want = false; board.k = 0; world.state.quadroAberto = 0;
   }
-
-  void boardT0;
 
   // ------------------------------------------------------------------ "save now" (systems/snapshot.js)
   /** What the chores hold that the task list does not say: how far each stain is cleaned, what lies on the floor, the ladder, the bags taken. */
@@ -498,11 +504,8 @@ export function createChores(bus, { world, render, interaction, inventory, progr
     get bathroom() { return bathroom; },
     breakersDown: () => down.map((a) => BREAKER_NAME[a]),
     update(dt) {
-      boardT = Math.max(0, boardT - dt);
-      if (down.length && Math.hypot(player.st.x - 19, player.st.z - 13.2) < 3) boardT = Math.max(boardT, 0.3);
-      const want = boardT > 0 ? 1 : 0;
-      board.open += (want - board.open) * Math.min(1, dt * 5);
-      world.state.quadroAberto = board.open;
+      board.k += ((board.want ? 1 : 0) - board.k) * Math.min(1, dt * 5);
+      world.state.quadroAberto = board.k;
     },
   };
 }

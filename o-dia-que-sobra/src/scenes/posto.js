@@ -539,7 +539,7 @@ export function buildPosto(r, { seed = 1, darkness = 1, layout = LAYOUT, editor 
   // ------------------------------------------------------------------ service area and old depot
   const SV = 'servico';
   const qf = X('quadro-forca'); updaters.push(qf.update); props['quadro-forca'] = qf;
-  inter('quadro-forca', 'quadro-forca', qf.dyn.children.find((m) => m.userData.interactId), 'quadroForca'); anchor('quadroForca', AT('quadro-forca', 0, 0, 1.1), [0, 0, -1]);
+  inter('quadro-forca', 'quadro-forca', qf.dyn.children.find((m) => m.userData.interactId === 'quadro-forca'), 'quadroForca'); anchor('quadroForca', AT('quadro-forca', 0, 0, 1.1), [0, 0, -1]);   // (the board's own hit, not the first switch's)
   colOf('quadro-forca');
   for (const area of BREAKERS) inter('disjuntor-' + area, 'disjuntor', qf.breakers.switches[area].hit, 'quadroForca');
   addBin('lixeira-servico', X('lixeira-servico'), 'fundos'); X('lixeira-servico2');

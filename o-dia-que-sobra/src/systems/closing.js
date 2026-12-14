@@ -56,7 +56,7 @@ export function createClosing(bus, { world, render, interaction, time, tasks, pr
     interaction.register({
       id, reach: 2.6, priority: 2.4,
       aim: () => ({ box: world.aimBox(boxId, 0.06) }),
-      enabled: () => S.on && !inventory.carry && !chores.isTripped(area),
+      enabled: () => S.on && world.board.open && !inventory.carry && !chores.isTripped(area),
       label: () => ({ text: br.isOn(area) ? textOff : textOn, hold: true }),
       tap: () => bus.emit('hint', 'Segure o botão para mexer no disjuntor.'),
       hold: {
