@@ -8,6 +8,7 @@
 // clears the storage, IMPORTAR CARTÃO (a real file chooser), CONTINUAR again; then broken files, which must be refused with the card
 // untouched. Exit code 1 when anything fails or the console is not clean.
 // Environment: PLAYWRIGHT_CORE, CHROME, OUT_DIR (where the screenshots go; none when unset).
+import { launch } from '../../tools/browser.mjs';      // GPU when there is one, and the machine's queue of browsers
 import http from 'node:http';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -45,8 +46,10 @@ async function open(ctx, base, query, errs) {
 }
 const shot = async (page, name) => { if (OUT) await page.screenshot({ path: `${OUT}${name}.png` }); };
 const clickText = async (page, text) => {
-  // a real (trusted) click or tap on the row, so that the file chooser and the download are allowed to open; then the manual steps that read it
+  // a real (trusted) click or tap on the row, so that the file chooser and the download are allowed to open; then the manual steps that read it.
+  // The loading screen stays over the title for 1.7 s after the page opens, however fast the game is up: a click before it leaves lands on it.
   await page.waitForSelector('#modal [data-cell]');
+  await page.waitForFunction(() => !document.getElementById('splash'), null, { timeout: 15000 });
   const r = await page.evaluate((t) => {
     const c = [...document.querySelectorAll('#modal [data-cell]')].find((e) => e.textContent.trim().startsWith(t));
     if (!c) return null; const b = c.getBoundingClientRect(); return { x: b.right - 12, y: b.top + b.height / 2 };
@@ -162,7 +165,8 @@ async function scenario(browser, base, kind) {
   const cardRows = await rows(page);
   ok(cardRows.includes('EXPORTAR CARTÃO') && cardRows.includes('IMPORTAR CARTÃO') && cardRows.includes('VOLTAR'), `${tag}: the card screen has ${cardRows.join(' / ')}`);
   await shot(page, `cartao-exportar-importar-${tag}`);
-  const fits = await ev(() => { const b = document.querySelector('#modal .box')?.getBoundingClientRect(); return Boolean(b) && b.left >= -1 && b.right <= innerWidth + 1 && b.top >= -1 && b.bottom <= innerHeight + 1; });
+  // (measured once the screen's entrance is over: it slides in from 22 px to the left)
+  const fits = await ev(async () => { const box = document.querySelector('#modal .box'); await Promise.all((box?.getAnimations() || []).filter((a) => a.effect?.getTiming().iterations !== Infinity).map((a) => a.finished)); const b = box?.getBoundingClientRect(); return Boolean(b) && b.left >= -1 && b.right <= innerWidth + 1 && b.top >= -1 && b.bottom <= innerHeight + 1; });
   ok(fits, `${tag}: the card screen fits the window`);
   void withCard;
 
@@ -611,7 +615,7 @@ async function ramosFolga(browser, base) {
 
 const srv = await serve();
 const base = `http://127.0.0.1:${srv.address().port}`;
-const browser = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', headless: true, args: ['--autoplay-policy=no-user-gesture-required', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+const browser = await launch(chromium, { executablePath: process.env.CHROME || '/usr/bin/google-chrome', headless: true, args: ['--autoplay-policy=no-user-gesture-required', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
 try {
   const which = process.argv[2];      // desktop | mobile | phases | exact | sun | folga | chores | weather | ramos | ramos-folga (nothing: all of them)
   const want = (k) => !which || which === k || (which === 'desktop' && k !== 'mobile');
