@@ -1,0 +1,29 @@
+{
+  "_formato": "A loja que estica (espaço C, parte 5): systems/liminar/space-c.js e scenes/liminar/loja-estica.js. Carregado em data.liminar['espacos-c']. 'planta' tem os dois níveis (acumulados: o nível 2 mostra também o 1): 'recuo' é quanto o balcão, a registradora, o leitor e o monitor vão para o sul (metros) e 'gondolas' são as gôndolas a mais (x, z do centro; ry 0 = ao longo de x, comprimento 3.5 e não 3.6 para o modelo novo não trocar o desenho). 'regiao' é a caixa do que se move. 'pontosVista' são os pontos que o jogador não pode estar vendo mudar. Nenhuma resposta de segredo.",
+  "versao": 1,
+  "planta": {
+    "regiao": { "x": [10.1, 16.0], "z": [7.95, 8.95], "y": [-0.01, 1.8] },
+    "niveis": [
+      { "recuo": 0.6, "gondolas": [
+        { "x": 10.15, "z": 5.55, "ry": 0, "comprimento": 3.5, "semente": 31 },
+        { "x": 12.65, "z": 5.55, "ry": 0, "comprimento": 1.5, "semente": 32 }
+      ] },
+      { "recuo": 1.2, "gondolas": [
+        { "x": 14.6, "z": 6.525, "ry": 1.5707963267948966, "comprimento": 1.35, "semente": 33 }
+      ] }
+    ]
+  },
+  "pontosVista": [[13.0, 8.4], [11.0, 8.4], [15.0, 8.4], [10.9, 5.55], [14.6, 6.5], [13.0, 9.4]],
+  "numeros": {
+    "escuroSeg": 10,
+    "folgaEntreNiveisMin": 25,
+    "janelaInicioMin": 90,
+    "margemConeRad": 0.2,
+    "folgaJogadorM": 0.9,
+    "sanidadePerceber": -3
+  },
+  "flags": { "vista": "loja-estica:vista", "desfeita": "loja-estica:desfeita" },
+  "textos": {
+    "primeiraVez": "A loja está maior do que devia. O quadro de força conserta o que a luz não vê."
+  }
+}

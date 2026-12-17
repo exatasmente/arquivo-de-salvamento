@@ -20,6 +20,7 @@ import { buildCar } from './models/car.js';
 import { buildMoto } from './models/moto.js';
 import { FUEL_KEYS, createBuilder } from './scenes/paint.js';
 import { defineTypes, resolveParams as resolve } from '../vendor/engine/layout.js';
+import { modelOf } from './models/swap.js';
 
 const E = {
   enum: (options, def) => ({ type: 'enum', options, default: def ?? options[0] }),
@@ -139,11 +140,14 @@ export function buildEntity(r, kit, entity) {
   } else {
     if (!hasProp(type)) throw new Error('objeto desconhecido: ' + type);
     let ph;
-    if (kit.builder) ph = placeProp(kit.builder, type, { pos, ry, area, euler: rot[0] || rot[2] ? rot : null, scale, ...optsOf(type, entity, p, kit) });
+    // a model of the new picture draws this entity (models/swap.js): its static parts go to a layer the 1998 mode alone shows
+    const model = modelOf(type, p, area), layer = model ? model.split('/')[0] : null;
+    out.model = model;
+    if (kit.builder) ph = placeProp(kit.builder, type, { pos, ry, area, euler: rot[0] || rot[2] ? rot : null, scale, layer, ...optsOf(type, entity, p, kit) });
     else {
       // alone: built at the origin, flushed into its own group, and the group is then put where the entity is
       const builder = createBuilder(r, { tint: kit.tintOf });
-      ph = placeProp(builder, type, { pos: [0, 0, 0], ry: 0, area, ...optsOf(type, entity, p, kit) });
+      ph = placeProp(builder, type, { pos: [0, 0, 0], ry: 0, area, layer, ...optsOf(type, entity, p, kit) });
       builder.flush(ph.dyn);
       ph.dyn.position.set(...pos); ph.dyn.rotation.set(rot[0], ry, rot[2]); ph.dyn.scale.set(...scale);
     }

@@ -49,7 +49,9 @@ export async function createWorld(r, { seed }) {
       }
       return best;
     },
-    danger: (a) => (a ? DANGER[a.perigo] ?? 1 : 1),
+    /** The danger of an area, 0 to 4: the scene's own (`perigo`) or the highest that a rule says (`dangerRules`: functions (area) -> number, added from outside, e.g. the shop is 3 while the player keeps its breaker off, systems/liminar/breakers.js). */
+    danger(a) { let d = a ? DANGER[a.perigo] ?? 1 : 1; for (const rule of world.dangerRules) { const k = rule(a); if (k > d) d = k; } return d; },
+    dangerRules: [],
     pumpCount: () => (posto.pumps ? posto.pumps.filter(Boolean).length : 0),
     /** Where a car stands at pump n: centre, heading (yaw, forward = (sin, cos)) and the side of its cap that faces the pump. */
     carSpot(n) {

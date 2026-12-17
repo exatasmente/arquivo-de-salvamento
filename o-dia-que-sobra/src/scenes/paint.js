@@ -446,33 +446,44 @@ export function createBuilder(r, { tint = () => 1 } = {}) {
     if (d.decal) lift(m);
     mats.set(k, m); return m;
   }
-  function add(geo, d, matrix, area) {
+  function add(geo, d, matrix, area, layer = null) {
     const k = useVC ? d.key : d.key + '@' + area;
     let b = buckets.get(k); if (!b) buckets.set(k, (b = { d, area, parts: [] }));
-    b.parts.push({ geo, matrix, tint: (d.opts.emissive ?? 0) > 0 ? 1 : tint(area) });
+    b.parts.push({ geo, matrix, tint: (d.opts.emissive ?? 0) > 0 ? 1 : tint(area), layer });
   }
+  // A part put with a `layer` is one the new picture draws with a model of its own (src/models/loja/). Its bucket is merged twice:
+  // the whole of it (`userData.swap = 'full'`, the 1998 mode: the very meshes it always had, in the same order) and, after every other
+  // mesh, the bucket without the layered parts (`'rest'`, hidden until the models take over). Nothing else changes.
   function flush(parent) {
-    const out = [];
+    const out = [], rest = [];
     for (const b of buckets.values()) {
       const m = new T.Mesh(mergeGeos(T, b.parts, useVC), material(b.d, b.area));
       m.name = b.d.map ?? b.d.color; m.userData.area = useVC ? '*' : b.area; parent.add(m); out.push(m);
+      if (b.parts.some((q) => q.layer)) { m.userData.swap = 'full'; rest.push(b); }
+    }
+    for (const b of rest) {
+      const keep = b.parts.filter((q) => !q.layer); if (!keep.length) continue;
+      const m = new T.Mesh(mergeGeos(T, keep, useVC), material(b.d, b.area));
+      m.name = b.d.map ?? b.d.color; m.userData.area = useVC ? '*' : b.area; m.userData.swap = 'rest'; m.visible = false; parent.add(m);
     }
     buckets.clear(); return out;
   }
-  function ctx({ pos = [0, 0, 0], ry = 0, area = 'externa', matrix = null } = {}) {
+  /** Maps whose parts never take a layer: the products and the stickers stay what they are in both pictures. */
+  const UNLAYERED = new Set(['produtos', 'produtos98', 'solSticker', 'adesivoSol', 'fuel', 'teclado']);   // (and the pumps' keys, printed with their digits)
+  function ctx({ pos = [0, 0, 0], ry = 0, area = 'externa', matrix = null, layer = null } = {}) {
     const base = matrix ?? local(pos, [0, ry, 0]);
     const dyn = new T.Group(); dyn.position.set(...pos); dyn.rotation.y = ry;
-    const put = (geo, d, p, rot, sc) => add(geo, d, base.clone().multiply(local(p, rot, sc)), area);
+    const put = (geo, d, p, rot, sc, lay = layer) => add(geo, d, base.clone().multiply(local(p, rot, sc)), area, lay && !UNLAYERED.has(d.map) ? lay : null);
     return {
-      T, r, area, dyn, base, builder: api,
+      T, r, area, dyn, base, builder: api, layer,
       box: (size, d, p, rot, tile) => put(boxGeo(T, ...size, tile ?? [1, 1]), d, p, rot),
       cyl: (rt, rb, h, seg, d, p, rot, sc) => put(new T.CylinderGeometry(rt, rb, h, seg), d, p, rot, sc),
       sph: (rad, d, p, sc, ws = 6, hs = 4) => put(new T.SphereGeometry(rad, ws, hs), d, p, [0, 0, 0], sc),
-      /** quad w x h facing +z (rotate with rot), uv rect [u0, v0, u1, v1] */
-      quad: (w, h, d, p, rot, uvr = [0, 0, 1, 1]) => {
+      /** quad w x h facing +z (rotate with rot), uv rect [u0, v0, u1, v1]; `lay`: the layer of a quad a model replaces (the standee) */
+      quad: (w, h, d, p, rot, uvr = [0, 0, 1, 1], lay = null) => {
         const g = new T.PlaneGeometry(w, h), uv = g.attributes.uv;
         for (let i = 0; i < 4; i++) uv.setXY(i, uvr[uv.getX(i) ? 2 : 0], uvr[uv.getY(i) ? 3 : 1]);
-        put(g, decalOf(d), p, rot);
+        put(g, decalOf(d), p, rot, undefined, lay);      // (a quad is a label or a decal: never layered, unless asked by name)
       },
       geo: (g, d, p, rot, sc) => put(g, d, p, rot, sc),
       /** loose mesh (own draw call), in the frame of `dyn` */

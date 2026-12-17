@@ -44,6 +44,10 @@ export function drawLogin(g, w, h, s, t) {
 export function createOffice(bus, { world, render, interaction, ui, time, progression, tasks, cash, data, inventory }) {
   const THREE = render.THREE;
   const cfg = data.tasks.ocorrencias;
+  // the occurrence of the liminal expansion: it appears in the list from week 2 on (week 1 is the video's and does not change); the Substitute writes the incident
+  // (`bus.emit('incident', 'tarefa-feita-por-outro', ...)`) and listens to `occurrence` to lower its counter
+  const LIM_TIPOS = [{ id: 'tarefa-feita-por-outro', nome: 'Tarefa feita por outro' }];
+  const tipos = () => (progression.st.week >= 2 ? [...cfg.tipos, ...LIM_TIPOS] : cfg.tipos);
   const incidents = [];        // what happened: { tipo, at, info, registered }
   const registered = [];       // what the player wrote down: { tipo, nome, hora, at, valida }
   const props = world.posto.props || {};
@@ -299,7 +303,7 @@ export function createOffice(bus, { world, render, interaction, ui, time, progre
   function pickType() {
     ui.menu({
       title: 'REGISTRAR OCORRÊNCIA', lines: regCtx.cam ? ['Pela câmera. Qual foi o tipo?'] : ['Qual foi o tipo?'],
-      items: [...cfg.tipos.map((t) => ({ label: () => t.nome.toUpperCase(), act: () => pickTime(t) })), { label: () => 'VOLTAR', act: backFromRegister }],
+      items: [...tipos().map((t) => ({ label: () => t.nome.toUpperCase(), act: () => pickTime(t) })), { label: () => 'VOLTAR', act: backFromRegister }],
       onBack: backFromRegister,
     });
   }

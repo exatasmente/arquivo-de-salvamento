@@ -1,0 +1,35 @@
+{
+  "_formato": "Os textos e os números do Substituto (systems/liminar/substitute.js). Só o que o jogador lê ou ouve; nenhuma resposta de segredo. 'avisos' são as linhas de uma vez só (flag própria); 'rotulos' são as ações de desfazer uma obra; 'tempos' são em segundos reais (e, onde diz minutos, do relógio do jogo).",
+  "versao": 1,
+  "avisos": {
+    "primeiraObra": "Esta tarefa está marcada como feita, e você não a fez. Confira.",
+    "encontro": "Quem tem a sua cara não deve estar aqui.",
+    "refugo": "Leve ao contêiner, nos fundos, e reponha de novo.",
+    "refugoTrava": "Leve o refugo ao contêiner, nos fundos."
+  },
+  "rotulos": {
+    "recolher": "Recolher a reposição errada (segure)",
+    "registro": "Fechar o registro da bomba {n} (segure)",
+    "disjuntor": "Religar a cobertura das bombas (segure)",
+    "saco": "Pegar o saco deixado na porta do depósito",
+    "conteiner": "Jogar no contêiner",
+    "ocupado": "Suas mãos estão ocupadas"
+  },
+  "prancheta": {
+    "pontoBatido": "Você já bateu o ponto."
+  },
+  "ligacao": {
+    "video": "O vídeo mostra você no estoque e no balcão ao mesmo tempo."
+  },
+  "tempos": {
+    "sombraMin": 8, "sombraMax": 14,
+    "obraMin": 5, "obraMax": 9,
+    "someEm": 12,
+    "esperaMax": 45,
+    "recolher": 6, "registro": 3, "disjuntor": 1.6,
+    "encontroMetros": 3, "encontroSanidade": 4,
+    "manchaCresceMin": 8
+  },
+  "bomba": { "litrosPorMin": 3.2, "combustivel": "comum" },
+  "tarefaTipos": { "repor": "repor", "bomba": "bomba", "quadro": "disjuntor", "lixo": "lixo" }
+}

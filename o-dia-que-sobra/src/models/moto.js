@@ -8,6 +8,7 @@
 //   update(t) calls (no skating) and the bike leans into a bend and dips its nose braking, on a spring. With setSpeed(mps) the
 //   wheels turn as speed * t instead. Out of sequence (a seek) the state resets quietly.
 import { D, createBuilder, mulberry32 } from '../scenes/paint.js';
+import { dressVehicle } from './veiculos/wear.js';
 
 const COLORS = ['#3a5a7a', '#8a3a2a', '#5a6a38', '#8a8a82'];
 const WHEEL_R = 0.3;
@@ -79,12 +80,14 @@ export function buildMoto(r, { seed = 1, color, tint = 1 } = {}) {
   const setRider = (v) => { rider.visible = Boolean(v); };
   setRider(true);
 
-  b.flush(c.dyn);
+  const merged = b.flush(c.dyn);
   const root = c.dyn; root.name = 'moto';
   // everything but the wheels rides on the body group: it leans and dips on a spring
   const body3 = new T.Group(); body3.name = 'corpo';
   for (const ch of [...root.children]) if (ch !== wheelRoot) body3.add(ch);
   const lean = new T.Group(); lean.name = 'inclina'; lean.add(wheelRoot, body3); root.add(lean);   // the wheels lean with the bike; only the body dips
+  // the new picture: the bike's model on these same groups (models/veiculos/wear.js); the rider, the lamps' glow stay the game's
+  dressVehicle(r, { model: 'moto', root, body: body3, wheels: wheels.map((g) => ({ group: g, right: false })), legacy: [...merged, ...wheels.flatMap((g) => g.children)], paint: col, tint, seed });
   const st = { speed: 0, forced: false };
   const mv = { t: null, x: 0, z: 0, yaw: 0, v: 0, a: 0, spin: 0, pitch: 0, pv: 0, roll: 0, rv: 0, brake: false };
   const norm = (a) => { while (a > Math.PI) a -= Math.PI * 2; while (a < -Math.PI) a += Math.PI * 2; return a; };

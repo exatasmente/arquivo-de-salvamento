@@ -1,0 +1,36 @@
+[
+  {
+    "id": "recortes-lonas",
+    "nome": "O material da promoção",
+    "descricao": "Depois de achar o depósito aberto, o gabarito de ferro com três recortes cobertos por lonas, encostado na parede do fundo. É a batida a mais de 'O depósito aberto' (noite 17): o primeiro aviso dos recortes.",
+    "semanaMin": 3,
+    "horario": ["03:00", "05:00"],
+    "chance": 1,
+    "fixoNoite": 17,
+    "condicoes": { "naoAntes": ["tutorial"], "depende": ["deposito-aberto"] },
+    "local": "deposito",
+    "sanidade": -2,
+    "alucinacao": false,
+    "consequencias": [],
+    "repetivel": false,
+    "depende": ["deposito-aberto"],
+    "roteiro": "events/recortes-lonas.js"
+  },
+  {
+    "id": "promotor-primeiro",
+    "nome": "Fora do lugar",
+    "descricao": "Noite 18, depois das 04:00: o recorte que a semente escolheu sai do gabarito no primeiro instante em que ninguém olha o canto do estoque com a luz acesa. Só a batida da estreia; o resto é o sistema dos recortes.",
+    "semanaMin": 3,
+    "horario": ["04:00", "05:00"],
+    "chance": 1,
+    "fixoNoite": 18,
+    "condicoes": { "naoAntes": ["tutorial"] },
+    "local": "estoque",
+    "sanidade": -3,
+    "alucinacao": false,
+    "consequencias": [],
+    "repetivel": false,
+    "depende": [],
+    "roteiro": "events/promotor-primeiro.js"
+  }
+]

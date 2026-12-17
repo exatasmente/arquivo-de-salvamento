@@ -158,6 +158,8 @@ export async function createEvents(bus, ctx) {
   function trigger(id) {
     const ev = records.find((e) => e.id === id); if (!ev || !ev.roteiro) return false;
     if (active) { active.run.dispose?.(); bus.emit('event:end', active.ev.id); active = null; }
+    // an event fired off the plan must not run again from the plan: drop its entry (a repeatable one waits its usual interval instead)
+    for (const q of [...plan]) if (q.ev.id === id) { if (q.pool) { q.count++; q.next = time.minutes + (ev.intervaloMin || 40); } else plan.splice(plan.indexOf(q), 1); }
     return start({ ev, forced: true });
   }
   /** The sign's smile: wider every night, and once more for good after the night it was seen. */

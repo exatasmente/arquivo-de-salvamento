@@ -41,10 +41,11 @@ export function createNav(world, player) {
   const hit = (c, x, z, r) => x > c.min[0] - r && x < c.max[0] + r && z > c.min[2] - r && z < c.max[2] + r;
 
   // ------------------------------------------------------------------ the static picture
-  function snapshot() {
+  function snapshot(live = false) {
     solids = []; doorCols = [];
     for (const c of cols) {
       if (c.vehicle || c.id === 'carrinho' || c.min[1] > 1.6 || c.max[1] < 0.35) continue;
+      if (live && c.enabled === false && !c.door) continue;       // (a rebuild reads the plan as it stands: a wall switched off is not a wall; the first build keeps what it always did)
       if (c.door) doorCols.push(c); else solids.push(c);
     }
   }
@@ -77,9 +78,9 @@ export function createNav(world, player) {
     nodes[a].adj.push({ to: b, w, doors }); nodes[b].adj.push({ to: a, w, doors });
   }
 
-  function build() {
+  function build(live = false) {
     if (built) return; built = true;
-    snapshot();
+    snapshot(live);
     // the grid
     const W = Math.round((X1 - X0) / STEP) + 1, H = Math.round((Z1 - Z0) / STEP) + 1;
     const idx = new Int32Array(W * H).fill(-1);
@@ -328,6 +329,8 @@ export function createNav(world, player) {
     void o;
     return { dist, moved, waiting, hx, hz };
   }
+  /** The graph made again from the colliders as they stand now (the plan of the shop changed: scenes/liminar, systems/liminar/space-c.js). Only the static graph; whoever walks keeps walking. */
+  function rebuild() { built = false; nodes.length = 0; names.clear(); build(true); }
   /** Walks a route made by `path`. Returns { done, moved, waiting, hx, hz }. route.i is where it is. */
   function follow(a, route, speed, dt, o = {}) {
     if (!route || route.i >= route.pts.length) return { done: true, moved: false, waiting: false, hx: 0, hz: 1 };
@@ -353,7 +356,7 @@ export function createNav(world, player) {
   const route = (pts) => (pts ? { pts, i: 0 } : null);
 
   return {
-    build, tick, path, route, follow, step, length, unstick, line: (ax, az, bx, bz, r) => { build(); return line(ax, az, bx, bz, r); },
+    build, rebuild, tick, path, route, follow, step, length, unstick, line: (ax, az, bx, bz, r) => { build(); return line(ax, az, bx, bz, r); },
     add: (a) => { agents.add(a); return a; }, remove: (a) => { agents.delete(a); },
     agents, names, nodes: () => nodes,
     node: (name) => (names.has(name) ? nodes[names.get(name)] : null),

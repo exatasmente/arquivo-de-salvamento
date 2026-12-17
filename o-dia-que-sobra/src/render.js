@@ -49,11 +49,16 @@ export const createRender = (canvas, opts = {}) => {
     look: first.id, params: first.params,
     fog: { color: '#07080d', near: 10, far: 40 }, fov: { landscape: 64, portrait: 82 },
   });
+  const modeFns = new Set();
   const apply = () => {
+    const was = r.mode;
     if (mode === '1998') { if (r.look !== LOOK_1998.id) { restoreTextures(); r.setLook(LOOK_1998.id, LOOK_1998.params); } }
     else r.setLook('prerender', paramsFor(tierNow()));
     r.mode = mode; r.quality = quality; r.tier = tierNow();
+    if (was !== mode) for (const fn of modeFns) fn(mode);
   };
+  /** fn(mode) after every change of mode (the store's models of the new picture follow it). Returns the function that stops it. */
+  r.onMode = (fn) => { modeFns.add(fn); return () => modeFns.delete(fn); };
   r.mode = mode; r.quality = quality; r.tier = tierNow();
   /** '1998' or 'novo'. Returns the mode now. */
   r.setMode = (m) => { const next = m === '1998' ? '1998' : 'novo'; if (next !== mode) { mode = next; apply(); } return mode; };

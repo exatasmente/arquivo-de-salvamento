@@ -82,7 +82,7 @@ export function createKit(ctx) {
       return { set(v) { alpha = v; for (const m of mats) m.opacity = v; }, get alpha() { return alpha; } };
     },
     face(root, p) { root.rotation.y = Math.atan2(p.x - root.position.x, p.z - root.position.z); },
-    dispose(h) { if (h?.root) render.scene.remove(h.root); },
+    dispose(h) { if (h?.root) render.scene.remove(h.root); h?.dispose?.(); },
     near: (p, r) => kit.dist(p) < r,
     v3: (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z),
     tmp: b,

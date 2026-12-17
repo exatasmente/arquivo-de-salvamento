@@ -111,6 +111,7 @@ export function createShift(bus, d) {
       const g = data.dialogue.gerenteFim;
       await ui.dialogue(data.dialogue.gerente, [res && res.divergence ? g.divergente : g.ok], 79);
       // the tasks left undone count against the night
+      bus.emit('night:settle');      // (the liminal parts charge what the night owes before it is counted)
       progression.undone(tasks.undone());
       const n = progression.night, day = progression.st.day;
       const recorrentes = [...(customers.nightRecurring || [])];

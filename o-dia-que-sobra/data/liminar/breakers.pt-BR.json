@@ -1,0 +1,11 @@
+{
+  "_formato": "Os textos dos disjuntores que o jogador mexe por escolha (src/systems/liminar/breakers.js). 'rotulo' tem o texto da ação segurada: 'apagar' quando a luz está acesa, 'religar' quando o jogador a apagou. Sem resposta de segredo.",
+  "versao": 1,
+  "areas": ["loja", "estoque"],
+  "rotulo": {
+    "loja":    { "apagar": "Apagar a luz da loja (segure)",    "religar": "Religar a luz da loja (segure)" },
+    "estoque": { "apagar": "Apagar a luz do estoque (segure)", "religar": "Religar a luz do estoque (segure)" }
+  },
+  "dica": "Segure o botão para mexer no disjuntor.",
+  "segundos": 1.6
+}

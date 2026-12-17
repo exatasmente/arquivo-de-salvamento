@@ -10,7 +10,7 @@ export function createSecrets(bus, { world, render, interaction, inventory, prog
   const card = save.card;
 
   // ------------------------------------------------------------------ the card keeps what was found
-  const NAMES = new Set(['s1', 's2', 's3', 's4', 's5', 'valdir']);
+  const NAMES = new Set(['s1', 's2', 's3', 's4', 's5', 's6', 'valdir']);
   bus.on('secret:found', (id) => {
     if (!NAMES.has(id)) return;
     if (card.addSecret(id)) bus.emit('hint', 'O cartão de memória guardou algo novo.');
@@ -81,7 +81,7 @@ export function createSecrets(bus, { world, render, interaction, inventory, prog
     depositoOpen, hasBadge,
     /** The night opens: the badge is back on its hook unless the player took it. */
     beginNight() { dress(); S.p = 0; P.p = 0; },
-    /** The four findings of the secret ending (the sign is the fifth, played on the last night). */
-    ready: () => ['s1', 's3', 's4', 'valdir'].every((id) => card.hasSecret(id)),
+    /** The findings of the secret ending (the sign is the last, played on the last night): the date comes by the café (S4) or by the gaveta of 1998 (S6, optional, systems/liminar). */
+    ready: () => ['s1', 's3', 'valdir'].every((id) => card.hasSecret(id)) && (card.hasSecret('s4') || card.hasSecret('s6')),
   };
 }

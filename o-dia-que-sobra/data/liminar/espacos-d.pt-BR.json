@@ -1,0 +1,45 @@
+{
+  "_formato": "A casa dentro do posto (espaço D, systems/liminar/space-d.js): o que o jogador lê (rótulos, o bilhete, o menu da cama, as linhas do resumo) e os números do descanso falso. 'numeros': sanidade dada ao deitar, sanidade tirada ao sair sem deitar, Atenção, confiança do gerente, sanidade ao fechar a porta sem entrar. As regras de quando arma ficam em calendario.pt-BR.json, 'casa'. Nenhuma resposta de segredo aqui.",
+  "versao": 1,
+  "numeros": {
+    "descansoSanidade": 25,
+    "saidaSanidade": -2,
+    "atencao": 1,
+    "confianca": -2,
+    "fecharPorta": -2
+  },
+  "textos": {
+    "abrir": "Abrir a porta",
+    "fechar": "Fechar a porta",
+    "maosOcupadas": "Porta (mãos ocupadas)",
+    "larguePrimeiro": "Largue o que carrega primeiro.",
+    "bateu": "A porta bateu.",
+    "dica": "É a sua cozinha, dentro do posto. Dá para olhar e ler à vontade, e sair pela porta quando quiser.",
+    "sair": "Sair pela porta",
+    "bilhete": "Ler o bilhete",
+    "bilheteTitulo": "BILHETE",
+    "bilheteTexto": "Só mais uma noite.",
+    "bilheteFechar": "VOLTAR",
+    "cama": "Deitar (a noite acaba aqui)",
+    "menuTitulo": "DEITAR?",
+    "menuLinhas": [
+      "O lençol é o seu e a lâmpada de cabeceira está acesa.",
+      "Deitar acaba a noite aqui: o posto fica como está, o caixa não fecha e o gerente vai ver."
+    ],
+    "menuLinhas2": [
+      "O lençol é o seu e a lâmpada de cabeceira está acesa.",
+      "Da outra vez a noite acabou aqui. Desta, talvez o expediente não acabe."
+    ],
+    "deitar": "DEITAR",
+    "ficar": "FICAR DE PÉ",
+    "geladeira": "A geladeira zumbe. É a de casa, com o ímã da mesma cor.",
+    "janela": "A cortina está fechada. Lá fora não há nada que se veja.",
+    "telefone": "A luz da secretária pisca, uma vez, e para.",
+    "relogio": "O relógio da cozinha marca {h}.",
+    "mesa": "As contas estão onde você as deixou.",
+    "vara": "A vara do seu pai, encostada na parede.",
+    "gerenteFecha": "Seis horas. Vi o posto vazio nas câmeras, Heitor. O caixa ficou aberto. Anotei.",
+    "avisoResumo": "Você deitou na cozinha e o posto ficou vazio: o caixa não fechou e o gerente viu nas câmeras.",
+    "prancheta": "Ontem o posto ficou vazio e o caixa aberto. O gerente anotou."
+  }
+}

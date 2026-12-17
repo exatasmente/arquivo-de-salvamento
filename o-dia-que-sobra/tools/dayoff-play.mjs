@@ -2,12 +2,13 @@
 //   PLAYWRIGHT_CORE=<path to playwright-core> OUT_DIR=<folder> node tools/dayoff-play.mjs <port> <week> [desktop|mobile]
 const { PLAYWRIGHT_CORE, OUT_DIR } = process.env;
 if (!PLAYWRIGHT_CORE || !OUT_DIR) throw new Error('set PLAYWRIGHT_CORE and OUT_DIR');
+import { launch } from '../../tools/browser.mjs';      // GPU when there is one, and the machine's queue of browsers
 import { createRequire } from 'module';
 const { chromium } = createRequire(import.meta.url)(PLAYWRIGHT_CORE);
 const [port, week = '1', kind = 'desktop'] = process.argv.slice(2);
 const mobile = kind === 'mobile', out = OUT_DIR.replace(/\/?$/, '/');
 const tag = `s${week}${mobile ? '-celular' : ''}`;
-const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome', headless: true, args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+const browser = await launch(chromium, { executablePath: '/usr/bin/google-chrome', headless: true, args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
 const page = await browser.newPage({ viewport: mobile ? { width: 390, height: 844 } : { width: 1920, height: 1080 }, hasTouch: mobile, isMobile: mobile });
 const errs = []; page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') errs.push(m.type() + ': ' + m.text()); }); page.on('pageerror', (e) => errs.push('pageerror: ' + e));
 await page.goto(`http://127.0.0.1:${port}/o-dia-que-sobra/tools/dayoff-preview.html?manual&silent&week=${week}&wallet=${process.env.WALLET || 60}${mobile ? '&touch' : ''}`);

@@ -88,6 +88,7 @@ export function createCameras(bus, { render, world, ui, time, sanity = null, inp
   const rt = new THREE.WebGLRenderTarget(CAM_W, CAM_H, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: true, generateMipmaps: false });
   rt.texture.colorSpace = THREE.NoColorSpace;
   const aux = new THREE.PerspectiveCamera(70, CAM_W / CAM_H, 0.3, 70);
+  const EYE_AHEAD = 0.1;                                              // metres along the view, past the camera's own lens (render1)
   const px = new Uint8Array(CAM_W * CAM_H * 4);                       // the synchronous read
   const pxs = cams.map(() => new Uint8Array(CAM_W * CAM_H * 4));       // one buffer per camera for the asynchronous reads
   const inflight = cams.map(() => false);
@@ -214,6 +215,7 @@ export function createCameras(bus, { render, world, ui, time, sanity = null, inp
     const body = makeBody(spec); if (!body) return null;
     // what only the cameras see is lit by the infrared of the camera: lifted, so that a dark uniform still reads on the grey picture
     body.root.traverse((o) => {
+      if (o.isMesh && o.userData.vehicleModel && o.material?.userData?.engineSpec) { const sp = o.material.userData.engineSpec; o.material = render.mat(sp.color, sp.opts); }   // (a vehicle's model shares its materials with every car: the ghost lifts a copy)
       const u = o.isMesh && o.material?.uniforms; if (!u) return;
       if (spec.kind === 'carro') { u.uEmissive.value = Math.max(u.uEmissive.value, 0.12); return; }
       u.uEmissive.value = Math.max(u.uEmissive.value, 0.3);
@@ -310,6 +312,10 @@ export function createCameras(bus, { render, world, ui, time, sanity = null, inp
     const c = cams[i], a = world.anchor(c.id);
     aux.position.copy(a.pos); aux.fov = c.fov; aux.updateProjectionMatrix();
     if (c.aim) aux.lookAt(c.aim[0], c.aim[1], c.aim[2]); else aux.lookAt(a.pos.x + a.dir.x, a.pos.y + a.dir.y, a.pos.z + a.dir.z);
+    // the anchor is the pivot of the ceiling camera's own body (scenes/posto.js), and its hood and lens reach 0.35 m ahead of it: the eye
+    // looks from just past them, or the near plane cuts the lens rim into the picture as a black disc (a farther near plane instead
+    // cuts the ceiling over cam4 and cam5)
+    aux.translateZ(-EYE_AHEAD);
     aux.updateMatrixWorld(true);
     // keep the main view's state
     for (let k = 0; k < PL; k++) { keep.pos[k].copy(U.uPointPos.value[k]); keep.col[k].copy(U.uPointColor.value[k]); keep.range[k] = U.uPointRange.value[k]; }

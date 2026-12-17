@@ -1,0 +1,33 @@
+{
+  "_formato": "Os recortes de papelão da promoção (parte 2, systems/liminar/promoters.js; cenas em scenes/liminar/gabarito.js e recortes.js). 'gabarito' é onde fica o gabarito de ferro no depósito (x, z do centro, ry em radianos; as vagas correm em x). 'paradas' é a trilha do gabarito ao balcão: a parada 0 é a vaga de cada recorte; 'area' diz o disjuntor que acende a parada. 'olhaPara' é o ponto para onde os recortes fora do gabarito ficam virados (o lugar de quem atende). 'vagas' dá a vaga de cada tipo. Os números do balanço (tempos, sorriso, sono) ficam em calendario.pt-BR.json, 'promotores'. Texto de jogador em pt-BR; nenhuma resposta de segredo.",
+  "versao": 1,
+  "noiteGabarito": 17,
+  "gabarito": { "x": 22.25, "z": 18.8, "ry": 3.14159265 },
+  "vagas": { "frentista": 0, "caixa": 1, "motorista": 2 },
+  "paradas": [
+    { "n": 0, "area": "servico" },
+    { "n": 1, "x": 15.5, "z": 18.0, "area": "estoque" },
+    { "n": 2, "x": 13.0, "z": 13.6, "area": "estoque" },
+    { "n": 3, "x": 12.0, "z": 11.0, "area": "loja" },
+    { "n": 4, "x": 9.5, "z": 7.2, "area": "loja" },
+    { "n": 5, "x": 10.8, "z": 6.0, "area": "loja" },
+    { "n": 6, "x": 11.45, "z": 7.6, "area": "loja", "ry": 0 }
+  ],
+  "olhaPara": { "x": 12.6, "z": 9.6 },
+  "clienteLivreM": 0.9,
+  "somAlcanceM": 25,
+  "vistoDist": 14,
+  "textos": {
+    "pegar": "Pegar o recorte",
+    "maosOcupadas": "Suas mãos estão ocupadas",
+    "pegou": "Recorte nas mãos. O gabarito fica no depósito. Toque no vazio para soltar.",
+    "soltou": "Recorte no chão. Mire nele para pegar de novo.",
+    "devolver": "Devolver o recorte ao gabarito",
+    "devolveu": "De volta ao gabarito, virado para a parede.",
+    "dica": "Ele não anda quando você olha. Só anda com a luz acesa. Apague a luz da área, ou leve-o de volta aos fundos.",
+    "promocao": "PROMOÇÃO ENCERRADA",
+    "promocaoToque": "O leitor não passa nada. PROMOÇÃO ENCERRADA.",
+    "lonas": "(O material da promoção. Coberto, como se esperasse alguém.)",
+    "primeiro": "(Aquilo não estava ali.)"
+  }
+}

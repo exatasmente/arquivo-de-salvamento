@@ -26,6 +26,7 @@
 import { mulberry32 } from '../rng.js';
 import { buildHuman } from '../models/human.js';
 import { buildCustomer } from '../models/customer.js';
+import { preloadClientes } from '../models/clientes/index.js';
 import { customerIdentity, customerLook, poseWalk } from '../look.js';
 import { money, fill } from '../util.js';
 import { getNav } from './nav.js';
@@ -34,6 +35,7 @@ const WORDS = { 'vinte e cinco': 25, vinte: 20, trinta: 30, quarenta: 40, cinque
 
 export function createCustomers(bus, { world, render, interaction, inventory, progression, ui, time, sanityFx, sanityValue, data, cash, player, traffic, device = () => 'keyboard', keyFails = () => false }) {
   const THREE = render.THREE;
+  preloadClientes(render);              // the customers' models of the new picture, in the background (models/clientes)
   const nav = getNav(world, player);
   const cfg = data.customers, items = data.items;
   const cast = data.cast || { tipos: [], recorrentes: [] };
@@ -1344,8 +1346,8 @@ export function createCustomers(bus, { world, render, interaction, inventory, pr
     for (const id of c.targets) interaction.unregister(id);
     if (c.veh && c.veh.state !== 'gone') traffic.remove(c.veh);
     if (c.car) { render.scene.remove(c.car.root); if (c.pump) { world.pumpDisplay(c.pump, 0); } }
-    if (c.human) render.scene.remove(c.human.root);
-    if (c.comp) render.scene.remove(c.comp.root);
+    if (c.human) { render.scene.remove(c.human.root); c.human.dispose?.(); }
+    if (c.comp) { render.scene.remove(c.comp.root); c.comp.dispose?.(); }
     if (c.agent) nav.remove(c.agent);
     if (c.owner) c.owner.hold = false;           // the car at the pump is free to go
     for (const o of c.itemObjs || []) render.scene.remove(o);

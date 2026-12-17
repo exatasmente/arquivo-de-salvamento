@@ -1,0 +1,10 @@
+# node tools/liminar-1998.mjs (1998 picture 384x216, seed 5, night 23, 02:00)
+mask (pixels that move by themselves, of 384x216 = 82944): loja-balcao=0 loja-corredor=0 patio-bombas=18 porta-do-deposito=0 porta-do-banheiro=0
+the draw once more (the masked picture against itself): pixels that differ outside the mask loja-balcao=0 loja-corredor=0 patio-bombas=0 porta-do-deposito=0 porta-do-banheiro=0
+after space A: pixels that differ outside the mask loja-balcao=0 loja-corredor=0 patio-bombas=0 porta-do-deposito=0 porta-do-banheiro=0
+after space B: pixels that differ outside the mask loja-balcao=0 loja-corredor=0 patio-bombas=0 porta-do-deposito=0 porta-do-banheiro=0
+after space D: pixels that differ outside the mask loja-balcao=0 loja-corredor=0 patio-bombas=0 porta-do-deposito=0 porta-do-banheiro=0
+after space C: pixels that differ outside the mask loja-balcao=0 loja-corredor=0 patio-bombas=0 porta-do-deposito=0 porta-do-banheiro=0
+after the night is put away (liminar.reset): pixels that differ outside the mask loja-balcao=0 loja-corredor=0 patio-bombas=0 porta-do-deposito=0 porta-do-banheiro=0
+control (the stockroom door left open): 27419 pixels differ in loja-balcao
+all equal

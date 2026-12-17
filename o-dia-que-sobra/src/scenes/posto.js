@@ -38,6 +38,7 @@ import { placeProp, boxFaces, PRODUTO_TIPOS, BREAKERS } from '../models/props.js
 import { createHose } from '../models/hose.js';
 import { createEntities } from '../../vendor/engine/entities.js';
 import { ENTITY_TYPES, buildEntity } from '../entities.js';
+import { createModelSwap, loadModels, modelsHeld, modelsReady } from '../models/swap.js';
 
 // The layout of the scene: every object the posto puts in the world is a line of data/scenes/posto.json
 // ({ id, type, pos, rot, scale, params }); this file keeps the structure (floor, walls, canopy, areas, the one-off geometry),
@@ -151,12 +152,12 @@ export function buildPosto(r, { seed = 1, darkness = 1, layout = LAYOUT, editor 
   };
 
   // ------------------------------------------------------------------ ground, road, sky edge
-  const flat = (x0, z0, x1, z1, y, d, tile, area, up = true, step = 3) => {
+  const flat = (x0, z0, x1, z1, y, d, tile, area, up = true, step = 3, layer = null) => {
     const nx = Math.max(1, Math.ceil((x1 - x0) / step)), nz = Math.max(1, Math.ceil((z1 - z0) / step));
     const g = new T.PlaneGeometry(x1 - x0, z1 - z0, nx, nz), uv = g.attributes.uv, p = g.attributes.position;
     g.rotateX(up ? -Math.PI / 2 : Math.PI / 2);
     for (let i = 0; i < uv.count; i++) uv.setXY(i, (p.getX(i) + (x1 - x0) / 2 + x0) / tile[0], (p.getZ(i) + (z1 - z0) / 2 + z0) / tile[1]);
-    const c = B.ctx({ area });
+    const c = B.ctx({ area, layer });
     c.geo(g, d, [(x0 + x1) / 2, y, (z0 + z1) / 2]);
   };
   flat(-45, -48, 45, -36, 0, M.grass, [3, 3], 'externa', true, 8);
@@ -165,20 +166,21 @@ export function buildPosto(r, { seed = 1, darkness = 1, layout = LAYOUT, editor 
   flat(-45, -22, -26, 40, 0, M.grass, [3, 3], 'externa', true, 8); flat(28, -22, 45, 40, 0, M.grass, [3, 3], 'externa', true, 8);
   flat(-26, 24, 28, 40, 0, M.grass, [3, 3], 'externa', true, 8);
   for (const [x0, z0, x1, z1, a] of [[-26, -22, 28, -13, 'externa'], [-26, -13, -1, 24, 'estacionamento'], [-1, -13, 25, 0, 'bombas'], [25, -13, 28, 24, 'externa'],
-    [-1, 0, 25, 2.9, 'bombas'], [-1, 2.9, 1.9, 20.1, 'estacionamento'], [24.1, 2.9, 25, 20.1, 'externa'], [-1, 20.1, 25, 24, 'externa']]) flat(x0, z0, x1, z1, 0, M.asphalt, [2.6, 2.6], a, true, 4);
+    [-1, 0, 25, 2.9, 'bombas'], [-1, 2.9, 1.9, 20.1, 'estacionamento'], [24.1, 2.9, 25, 20.1, 'externa'], [-1, 20.1, 25, 24, 'externa']]) flat(x0, z0, x1, z1, 0, M.asphalt, [2.6, 2.6], a, true, 4, a === 'bombas' ? 'patio' : null);   // (the apron: models/patio draws its concrete in the new picture)
   // road marks
   const mark = (x, z, w, d, mat, area = 'externa') => B.ctx({ area }).quad(w, d, mat, [x, 0.012, z], [-Math.PI / 2, 0, 0]);
   for (let x = -42; x < 44; x += 6) mark(x, -31, 2.4, 0.16, M.lineY);
   mark(0, -26.5, 90, 0.18, M.lineW); mark(0, -35.5, 90, 0.18, M.lineW);
   // lot edge curb with the entry and exit open
-  for (const [x0, x1] of [[-26, -5], [4, 20]]) C.box([x1 - x0, 0.14, 0.3], M.curb, [(x0 + x1) / 2, 0.07, -22.15], [0, 0, 0], [0.8, 0.8]);
+  const CP = B.ctx({ area: 'externa', layer: 'patio' });   // (free-standing parts of the apron that models/patio draws in the new picture)
+  for (const [x0, x1] of [[-26, -5], [4, 20]]) CP.box([x1 - x0, 0.14, 0.3], M.curb, [(x0 + x1) / 2, 0.07, -22.15], [0, 0, 0], [0.8, 0.8]);
 
   // ------------------------------------------------------------------ walls
   // wall({ axis:'x'|'z', at, a, b, lo, hi, matLo, matHi, openings:[{c,w,top,sill,kind}] }): two skins of 0.1 m, tinted by the room on each side
   function wall({ axis, at, a, b, lo, hi, matLo, matHi, hLo = H_IN, hHi = H_IN, openings = [] }) {
     const ops = openings.filter((o) => o.c - o.w / 2 >= a - 1e-6 && o.c + o.w / 2 <= b + 1e-6).sort((p, q) => p.c - q.c);
     for (const [off, area, mat, h] of [[-0.05, lo, matLo, hLo], [0.05, hi, matHi, hHi]]) {
-      const c = B.ctx({ area }), put = (s0, s1, y0, y1) => {
+      const c = B.ctx({ area, layer: area === 'loja' ? 'loja' : area === 'bombas' ? 'patio' : null }), put = (s0, s1, y0, y1) => {   // (the store's skin and the facade: models/loja and models/patio draw them in the new picture)
         if (s1 - s0 < 1e-3 || y1 - y0 < 1e-3) return;
         const len = s1 - s0, mid = (s0 + s1) / 2, size = axis === 'x' ? [len, y1 - y0, 0.1] : [0.1, y1 - y0, len];
         c.box(size, mat, axis === 'x' ? [mid, (y0 + y1) / 2, at + off] : [at + off, (y0 + y1) / 2, mid], [0, 0, 0], [3.2, 3.2]);
@@ -202,7 +204,7 @@ export function buildPosto(r, { seed = 1, darkness = 1, layout = LAYOUT, editor 
       const w = o.w, h = (o.top ?? 2.3) - o.sill;
       const m = new T.Mesh(new T.PlaneGeometry(w, h), r.mat('#4a6478', { transparent: true, opacity: 0.22, depthWrite: false, side: T.DoubleSide }));
       m.position.set(axis === 'x' ? o.c : at, o.sill + h / 2, axis === 'x' ? at : o.c); if (axis === 'z') m.rotation.y = Math.PI / 2; m.renderOrder = 2; group.add(m);
-      const fc = B.ctx({ area: lo }); // frame
+      const fc = B.ctx({ area: lo, layer: lo === 'loja' || hi === 'loja' ? 'loja' : null }); // frame
       const fsz = axis === 'x' ? [w + 0.08, 0.06, 0.16] : [0.16, 0.06, w + 0.08];
       fc.box(fsz, M.frame, axis === 'x' ? [o.c, o.sill - 0.01, at] : [at, o.sill - 0.01, o.c]);
     }
@@ -240,24 +242,25 @@ export function buildPosto(r, { seed = 1, darkness = 1, layout = LAYOUT, editor 
   const floors = [['loja', 2, 3, 16, 12, M.tileStore, [2.6, 2.6]], ['banheiroM', 16, 3, 20, 9, M.tileBath, [1.3, 1.3]], ['banheiroF', 20, 3, 24, 9, M.tileBath, [1.3, 1.3]],
     ['banheiros', 16, 9, 24, 12, M.concrete, [2.6, 2.6]], ['escritorio', 2, 12, 9, 20, M.carpet, [1.6, 1.6]], ['estoque', 9, 12, 17, 20, M.concrete, [2.6, 2.6]],
     ['servico', 17, 12, 21, 20, M.concrete, [2.6, 2.6]], ['servico', 21, 12, 24, 14, M.concrete, [2.6, 2.6]], ['deposito', 21, 14, 24, 20, M.concrete, [2.6, 2.6]]];
-  for (const [a, x0, z0, x1, z1, mat, tile] of floors) { flat(x0, z0, x1, z1, 0.005, mat, tile, a, true, 2); flat(x0, z0, x1, z1, H_IN, M.ceiling, [1.3, 1.3], a, false, 1.5); }
+  for (const [a, x0, z0, x1, z1, mat, tile] of floors) { const lay = a === 'loja' ? 'loja' : null; flat(x0, z0, x1, z1, 0.005, mat, tile, a, true, 2, lay); flat(x0, z0, x1, z1, H_IN, M.ceiling, [1.3, 1.3], a, false, 1.5, lay); }
   C.box([22.4, 0.19, 17.4], M.concrete, [13, H_IN + 0.115, 11.5], [0, 0, 0], [2.6, 2.6]);
   // front fascia above the facade, with the Sun
-  C.box([22.5, 0.5, 0.3], M.band, [13, 3.4, 2.8], [0, 0, 0], [0.8, 0.8]);
+  CP.box([22.5, 0.5, 0.3], M.band, [13, 3.4, 2.8], [0, 0, 0], [0.8, 0.8]);
   for (const x of [5, 13, 21]) C.quad(0.5, 0.5, M.sol, [x, 3.4, 2.654], [0, Math.PI, 0]);
 
   // ------------------------------------------------------------------ canopy and pumps
-  flat(-1, -13, 25, 0, CANOPY_Y, M.under, [2.6, 2.6], 'bombas', false, 1.2);
-  C.box([26, 0.5, 13], M.band, [12, CANOPY_Y + 0.26, -6.5], [0, 0, 0], [1, 1]);
-  for (const z of [-13.05, 0.05]) C.box([26.2, 0.9, 0.12], M.band, [12, CANOPY_Y + 0.1, z], [0, 0, 0], [0.8, 0.8]);
-  for (const x of [-1.05, 25.05]) C.box([0.12, 0.9, 12.88], M.band, [x, CANOPY_Y + 0.1, -6.5], [0, 0, 0], [0.8, 0.8]);
+  flat(-1, -13, 25, 0, CANOPY_Y, M.under, [2.6, 2.6], 'bombas', false, 1.2, 'patio');
+  CP.box([26, 0.5, 13], M.band, [12, CANOPY_Y + 0.26, -6.5], [0, 0, 0], [1, 1]);
+  for (const z of [-13.05, 0.05]) CP.box([26.2, 0.9, 0.12], M.band, [12, CANOPY_Y + 0.1, z], [0, 0, 0], [0.8, 0.8]);
+  for (const x of [-1.05, 25.05]) CP.box([0.12, 0.9, 12.88], M.band, [x, CANOPY_Y + 0.1, -6.5], [0, 0, 0], [0.8, 0.8]);
   for (const x of [5, 12, 19]) { C.quad(0.8, 0.8, M.sol, [x, CANOPY_Y + 0.1, 0.115], [0, 0, 0]); C.quad(0.8, 0.8, M.sol, [x, CANOPY_Y + 0.1, -13.115], [0, Math.PI, 0]); }
-  const cb = B.ctx({ area: 'bombas' });
+  const cb = B.ctx({ area: 'bombas', layer: 'patio' });   // (columns and islands: models/patio)
   for (const x of [0.4, 12, 24.6]) for (const z of [-12.2, -0.8]) {
     cb.box([0.4, CANOPY_Y, 0.4], M.column, [x, CANOPY_Y / 2, z], [0, 0, 0], [0.6, 0.6]);
     collide([x - 0.2, 0, z - 0.2], [x + 0.2, CANOPY_Y, z + 0.2]);
   }
   const ISL_Y = 0.15;
+  const allHoses = [];   // (the new picture's models make their tube finer: models/swap.js)
   for (const [cx, w] of [[6, 9], [17, 10]]) {
     cb.box([w, ISL_Y, 1.3], M.curb, [cx, ISL_Y / 2, -8.0], [0, 0, 0], [0.8, 0.8]);
     cb.box([w - 0.2, 0.01, 1.1], M.concrete, [cx, ISL_Y + 0.005, -8.0], [0, 0, 0], [1, 1]);
@@ -277,7 +280,7 @@ export function buildPosto(r, { seed = 1, darkness = 1, layout = LAYOUT, editor 
         const l = f.nozzleAt[k]; if (!l) return; // a pump may leave a fuel out
         const w = at(l);
         // the hose of this nozzle: out of the body of the pump a little under its hook; hangs in a loop while the nozzle is on the hook
-        const hs = createHose(r); group.add(hs.root);
+        const hs = createHose(r); group.add(hs.root); allHoses.push(hs);
         const from = [w[0], w[1] - 0.5, w[2] - sgn * 0.12], rest = [w[0], w[1] - 0.04, w[2] + sgn * 0.02];
         hs.set(from, rest);
         hoses[k] = { from, rest, set: (end, o) => hs.set(from, end || rest, o), hose: hs };
@@ -564,8 +567,9 @@ export function buildPosto(r, { seed = 1, darkness = 1, layout = LAYOUT, editor 
   const crateP = (x, z, w, d, lv) => dp.geo(boxFaces(T, w, 0.4, d, Array(6).fill(rect8(15))), M.caixas, [x, 0.2 + lv * 0.4, z]);
   crateP(23.4, 19.3, 0.9, 0.7, 0); crateP(23.3, 19.2, 0.8, 0.6, 1); crateP(22.2, 19.4, 0.8, 0.6, 0); crateP(23.5, 18.2, 0.7, 0.7, 0);
   for (let i = 0; i < 3; i++) dp.cyl(0.07, 0.07, 1.4, 6, M.cardboard, [21.5 + i * 0.16, 0.7, 14.5], [0.08, 0, 0.06]);
-  // standee: a cardboard Sun on a stand, flat and old
-  dp.quad(1.1, 1.1, M.paperSol, [22.5, 1.3, 15.4], [0, 2.8, 0]); dp.box([0.06, 0.9, 0.5], M.cardboard, [22.5, 0.45, 15.4], [0, 2.8, 0]);
+  // standee: a cardboard Sun on a stand, flat and old (the new picture puts the replica of the mascot costume in its place: models/patio)
+  const standee = B.ctx({ area: DP, layer: 'patio' });
+  standee.quad(1.1, 1.1, M.paperSol, [22.5, 1.3, 15.4], [0, 2.8, 0], undefined, 'patio'); standee.box([0.06, 0.9, 0.5], M.cardboard, [22.5, 0.45, 15.4], [0, 2.8, 0]);
   for (let i = 0; i < 4; i++) dp.geo(boxFaces(T, 0.45, 0.2, 0.3, Array(6).fill(rect8(14))), D('#ffffff', 'produtos'), [21.7 + (i % 2) * 0.5, 0.1 + ((i / 2) | 0) * 0.2, 17.8 + (i % 2) * 0.1]);
   anchor('deposito', [22.0, 0, 16.5], [1, 0, 0]);
   lights.push(lampLight('deposito'));
@@ -709,6 +713,22 @@ export function buildPosto(r, { seed = 1, darkness = 1, layout = LAYOUT, editor 
   B.flush(group);
   for (const l of lights) if (l.fixture) Object.defineProperty(l, 'fixture', { value: l.fixture, enumerable: false });
 
+  // ------------------------------------------------------------------ the models of the new picture (models/swap.js: the store, the apron)
+  // Only with the game's render (it has a mode). The files are fetched the first time the new picture is on (a person who plays
+  // in 1998 never downloads them); they arrive in the background and take over when they are all in.
+  const modelItems = Object.keys(made).filter((id) => made[id].model).map((id) => ({ id, model: made[id].model, entity: ents.entity(id), ph: made[id].ph }));
+  const store = createModelSwap(r, { group, items: modelItems, hoses: allHoses, editor: editorMode });
+  if (typeof r.setMode === 'function' && !editorMode) {
+    const follow = (m) => {
+      store.setMode(m);
+      if (m !== 'novo') return;
+      const got = modelsReady();
+      if (got) store.ready(got); else if (!modelsHeld()) loadModels().then((x) => { if (!modelsHeld()) store.ready(x); });
+    };
+    follow(r.mode);
+    r.onMode?.(follow);
+  }
+
   // ------------------------------------------------------------------ update
   const hash = (n) => { const s = Math.sin(n * 127.1 + 311.7) * 43758.5453; return s - Math.floor(s); };
   function levelOf(l, t) {
@@ -739,6 +759,8 @@ export function buildPosto(r, { seed = 1, darkness = 1, layout = LAYOUT, editor 
   return {
     group, anchors, colliders, lights, interactables, areas, areaAt, update,
     pumps, shelves, boxes, cars, doors, props, cups, stickers, mirrors, displace, displaced, displaceIds, cart, ladder, breakers, bins, bag, stains, lampIds, setBurnt, setDirt, setFull, size: { x0: -45, x1: 45, z0: -48, z1: 40 },
+    /** the models of the new picture (the store and the apron): { active, mode, setMode, ready } (models/swap.js) */
+    store,
     /** the interactable under a raycast hit (walks up the parents) */
     interactableOf(obj) { for (let o = obj; o; o = o.parent) if (o.userData?.interactId) return interactables.find((i) => i.id === o.userData.interactId) ?? null; return null; },
     seedInfo: { seed, darkness, products: PRODUTO_TIPOS },

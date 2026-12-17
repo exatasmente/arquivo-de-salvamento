@@ -19,12 +19,27 @@
 //                            By the week the stillness is not quite still: from week 2 a hard one-frame twitch of the head
 //                            every few seconds (more often and wider each week), a stepped sway from week 2, and the walk
 //                            leans and tilts more.
-//     mask,                  { mesh, texture, setStage, stage }
+//     mask,                  { mesh, texture, setStage, stage }   (the 1998 figure's; `mask.model` is the new picture's pieces, models/sol, once they are in)
+//     modelo,                the new picture's model (models/clientes) when he wears it, else null
 //   }
 // Stepped animation, few frames, hard poses, as in the games of the time. No Math.random, no real clock.
+//
+// The two pictures. The 1998 mode draws the procedural figure below, point for point as it always was. The new picture dresses the
+// same figure with the customers' modelled body (models/clientes: the man's base, tall and thin by the body's numbers and the scale)
+// in the old uniform painted over it, and hangs on its head the pieces of models/sol: the promotion's mascot head of worn foam, made
+// round his own head, a texture of 512 px per week, the mesh of its mouth and eyes, his teeth behind the mouth's tear. The same joints drive both: every
+// pose, step and twitch below is the model's too. The files load in the background, all or nothing; if they never come he stays
+// procedural. Built before they arrive, he puts the model on only while he is out of sight (root hidden), never in front of the
+// player, as a customer waits to leave the scene.
 import { buildCustomer } from './customer.js';
 import { makeTexture } from './faces.js';
 import { mulberry32 } from '../rng.js';
+import { clientesReady } from './clientes/index.js';
+import { dressSol, prepaintSol, sizeOf, VALDIR_BODY } from './sol/index.js';
+
+// the model's arms held off the trunk (degrees; the customers' default is 12 or more): he stands stiffer, and the thin body leaves room
+// (tools/sol/check.mjs measures the arms against the trunk in every pose)
+const ARMS = 4;
 
 export const ENTITY_POSES = ['costas', 'olhando', 'observar', 'andar', 'correr', 'inclinar', 'sumir'];
 
@@ -155,7 +170,7 @@ export function buildEntity(r, { seed = 1998, stage = 1 } = {}) {
   const cust = buildCustomer(r, {
     categoria: 'sobrenatural', roupa: 'frentista-antigo', sobrenatural: 'frentista-antigo', seed, castsShadow: false,
     acessorios: [], look: { height: 2.02, build: 'lean', skin: '#a89a86', hair: '#7e7c78', hairStyle: 'short' },
-  }, { seed });
+  }, { seed, dressLater: true });   // (the new picture's model goes on below, once the figure's own pieces are on it)
   const J = cust.joints, root = cust.root, fig = root.children[0];
   const L = cust.look;
 
@@ -172,18 +187,45 @@ export function buildEntity(r, { seed = 1998, stage = 1 } = {}) {
   mesh.name = 'mask'; J.head.add(mesh);
   // a curled flap of paper at the jaw, bigger each week (a thin box, not a ray)
   const flap = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.002, 0.03), r.mat(new THREE.Color('#c89a3c'), { map: 'cloth' }));
-  flap.position.set(-0.068, -0.012, 0.072); flap.rotation.set(0.35, 0.9, 0.5); J.head.add(flap);
+  // (in a group of its own, which the week shows or hides: the new picture hides and shows the procedural meshes themselves)
+  const flapHold = new THREE.Group(); flapHold.name = 'mask-flap'; J.head.add(flapHold);
+  flap.position.set(-0.068, -0.012, 0.072); flap.rotation.set(0.35, 0.9, 0.5); flapHold.add(flap);
 
-  const mask = { mesh, texture, stage: 0, setStage(n) { return setStage(n); } };
-  let stageNow = 0;
+  const mask = { mesh, texture, stage: 0, model: null, setStage(n) { return setStage(n); } };
+  let stageNow = 0, sol = null, tried = false;
   function setStage(n) {
     const s = Math.max(1, Math.min(4, Math.round(n)));
     stageNow = mask.stage = s;
     paintMask(canvas, s, seed); texture.needsUpdate = true;
-    flap.visible = s >= 2; flap.scale.set(1 + (s - 2) * 0.25, 1, 1 + (s - 2) * 0.25);
+    flapHold.visible = s >= 2; flap.scale.set(1 + (s - 2) * 0.25, 1, 1 + (s - 2) * 0.25);
+    sol?.setStage(s);
     return s;
   }
   setStage(stage);
+
+  // ---- the new picture: the model, when the customers' files are in (the 1998 pieces above go hidden with the procedural body)
+  function dressModel() {
+    if (sol || tried || !clientesReady()) return;
+    tried = true;
+    const dress = cust.dressNow({ numbers: VALDIR_BODY, hair: 'raspado', beard: 'none', neck: { drop: -0.066, r: 9 }, shirt: { shade: 0.15, collar: true, buttons: true, pocket: true, hem: true, buckle: true, neckSkin: true }, abduct: ARMS });   // (no beard inside the head; the uniform buttoned up)
+    if (!dress) return;
+    sol = dressSol(r, dress, { seed });
+    sol.setStage(stageNow);
+    mask.model = sol;
+  }
+  dressModel();
+  if (!sol && !tried) {
+    // built before the files came: this week's head is painted ahead as soon as they are in, and the model goes on in a frame in which
+    // he is not drawn
+    const own = root.updateMatrixWorld;
+    let ahead = false;
+    root.updateMatrixWorld = function (force) {
+      const data = !tried && clientesReady();
+      if (data && !ahead && typeof r.setMode === 'function') { ahead = true; prepaintSol(data.bases.m.info, { seed, size: sizeOf(r), stages: [stageNow] }); }
+      if (data && !root.visible) dressModel();
+      return own.call(this, force);
+    };
+  }
 
   // ---- poses: hard, few frames
   const all = Object.values(J);
@@ -259,6 +301,7 @@ export function buildEntity(r, { seed = 1998, stage = 1 } = {}) {
   return {
     root, joints: J, height: cust.height, eyeHeight: cust.eyeHeight, mask, setStage,
     get stage() { return stageNow; }, get pose() { return current; }, poses: ENTITY_POSES, look: L,
+    get modelo() { return cust.modelo; },
     setPose,
     update(t, estado = {}) {
       const dt = st.t === null ? -1 : t - st.t, p = root.position;

@@ -153,15 +153,15 @@ export function createUI(root, api) {
 
   // ------------------------------------------------------------------ blocking dialogue
   const dlg = { b: el.dlg.querySelector('b'), p: el.dlg.querySelector('p'), s: el.dlg.querySelector('small'), lines: [], i: 0, n: 0, rate: 30, done: false, resolve: null, speaker: '', seed: 1, open: false };
-  function dialogue(speaker, lines, seed = 1, { self = false } = {}) {
+  function dialogue(speaker, lines, seed = 1, { self = false, voiceSeed = null } = {}) {   // voiceSeed: one seed for every line of the speaker (the same person sounds the same); without it each line gets seed + i, as always
     return new Promise((resolve) => {
-      Object.assign(dlg, { lines, i: 0, resolve, speaker, seed, self, open: true });
+      Object.assign(dlg, { lines, i: 0, resolve, speaker, seed, self, voiceSeed, open: true });
       el.dlg.hidden = false; api.setModal(true, 'dialogue');
       startLine();
     });
   }
   function startLine() {
-    const text = dlg.lines[dlg.i], dur = api.babble(dlg.seed + dlg.i, text, { self: dlg.self });
+    const text = dlg.lines[dlg.i], dur = api.babble(dlg.voiceSeed !== null && dlg.voiceSeed !== undefined ? dlg.voiceSeed : dlg.seed + dlg.i, text, { self: dlg.self });
     dlg.n = 0; dlg.rate = Math.max(14, text.length / Math.max(0.6, dur)); dlg.done = false;
     dlg.b.textContent = dlg.speaker; dlg.p.textContent = ''; dlg.s.textContent = '';
   }
@@ -473,7 +473,8 @@ export function createUI(root, api) {
     const prepRows = pend.filter((t) => t.prep), restRows = pend.filter((t) => !t.prep);
     const closeRows = closeAll.map((t, i) => (t.done ? `<li class="ok">[x] ${esc(t.text)}</li>` : line(t, i)));
     const tasks = d.blank ? '<li class="dim">…</li>' : restRows.length ? restRows.map(line).join('') : prepRows.length || closeAll.length ? '' : '<li class="dim">Nada pendente agora.</li>';
-    const doneRows = d.blank ? '' : fin.slice(-3).map((t) => `<li class="ok">[x] ${esc(t.text)}</li>`).join('');
+    const stamp = (t) => (d.week >= 2 && d.stamps && d.stamps[t.id] ? ` \u2713 ${esc(d.stamps[t.id])}` : '');      // (week 2 on: the hour on the check; week 1 is as it always was)
+    const doneRows = d.blank ? '' : fin.slice(-3).map((t) => `<li class="ok">[x] ${esc(t.text)}${stamp(t)}</li>`).join('');
     const orders = d.orders.map((o) => `<li data-g="${esc(o.key)}" class="${d.goalKey === o.key ? 'goal' : ''}">${d.goalKey === o.key ? '\u25B6 ' : ''}${esc(o.text)}</li>`).join('');
     const fuels = d.fuels.map((f) => `<span><i style="background:${f.cor}"></i>${esc(f.nome)}</span>`).join('');
     const p = d.perf;
@@ -490,7 +491,7 @@ export function createUI(root, api) {
       ${orders ? `<h4>Pedidos</h4><ul>${orders}</ul>` : ''}</section>
       <section class="s-bicos"><h4>Bicos</h4><div class="fuels">${fuels}</div></section>
       <section class="s-semana"><h4>Desempenho da noite</h4><div class="perf"><span>Atendimentos ${p.atendimentos}</span><span>Vendas ${p.vendas}</span><span>Abastec. ${p.abastecimentos}</span><span>Tarefas ${p.tarefas}</span><span>Pendentes ${d.undone ?? 0}</span><span>Erros ${p.erros}</span><span>Reclam. ${p.reclamacoes}</span><span>Divergência ${money(p.divergencia)}</span><span>Ocorrências ${p.ocorrencias}</span><b>Pontos ${p.pontos}</b></div></section>
-      <section class="s-semana"><h4>O que aconteceu</h4><ul class="acontece">${(d.aconteceu || []).length ? d.aconteceu.map((l) => `<li>${esc(l)}</li>`).join('') : '<li class="dim">Nada que mude o rumo, por enquanto.</li>'}</ul></section>`;
+      <section class="s-semana"><h4>O que aconteceu</h4><ul class="acontece">${(d.notas || []).map((l) => `<li>${esc(l)}</li>`).join('')}${(d.aconteceu || []).length ? d.aconteceu.map((l) => `<li>${esc(l)}</li>`).join('') : '<li class="dim">Nada que mude o rumo, por enquanto.</li>'}</ul></section>`;
   }
   let sheetTab = 'noite';
   /** The clipboard's tab on the phone ('noite' | 'semana' | 'bicos'). */
@@ -578,6 +579,7 @@ export function createUI(root, api) {
     return new Promise((resolve) => {
       const extra = [];
       if (s.recorrentes?.length) extra.push(`Recorrentes vistos: ${s.recorrentes.join(', ')}.`);
+      if (s.avisos?.length) extra.push(...s.avisos);      // (what a part of the liminal expansion has to say about the night: the false rest)
       const cal = s.cal;
       const week = s.weekClosed ? `Semana ${cal.week} fechada: ${s.weekPts} de ${s.meta} pontos.` : `Semana ${cal.week}: ${s.weekPts} de ${s.meta} pontos até agora.`;
       const next = s.weekClosed ? (s.last ? 'Depois desta noite, só o dia 28.' : `Amanhã é folga (dia ${cal.calDay + 1}).`) : `Próxima: noite ${s.next} (semana ${Math.floor((s.next - 1) / 6) + 1}).`;

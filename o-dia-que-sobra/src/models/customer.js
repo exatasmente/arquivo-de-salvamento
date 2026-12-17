@@ -34,6 +34,7 @@ import { buildHuman } from './human.js';
 import { customerLook, customerIdentity } from '../look.js';
 import { makeTexture } from './faces.js';
 import { mulberry32 } from '../rng.js';
+import { dressCustomer } from './clientes/index.js';
 
 export const POSES = ['parado', 'impaciente', 'apontando', 'pagando', 'costas', 'fixo'];
 // Extra poses for the systems that want them (nothing calls them by default; an unknown pose falls back to 'parado'):
@@ -231,7 +232,7 @@ function tube(THREE, rings, { n = 10, oy = 0 } = {}) {
 }
 
 // --------------------------------------------------------------------------------------------- the builder
-export function buildCustomer(r, specIn = {}, { seed = 1 } = {}) {
+export function buildCustomer(r, specIn = {}, { seed = 1, procedural = false, dressLater = false } = {}) {
   const THREE = r.THREE;
   // named variants (Rafael comes back different): merge them over the base spec
   let spec = { ...specIn };
@@ -268,6 +269,7 @@ export function buildCustomer(r, specIn = {}, { seed = 1 } = {}) {
 
   // ---- garments
   const T = O.torso;
+  let torsoCanvas = null;      // (the new picture paints the model with it: models/clientes)
   if (T) {
     const G = T.kind === 'vestido' ? 1.08 : 1.085, off = 0.006;
     const chest = [
@@ -278,7 +280,9 @@ export function buildCustomer(r, specIn = {}, { seed = 1 } = {}) {
     const lower = (O.hem === 'jacket' || O.hem === 'jaleco' || O.hem === 'sobretudo' || O.hem === 'bebado' || O.hem === 'belt-solto')
       ? [{ y: 0.90, rx: 0.170 * pw, rz: 0.110 * bd + belly * 0.6 }, { y: 0.97, rx: 0.166 * pw, rz: 0.110 * bd + belly * 0.6 }] : [];
     const rings = [...lower, ...chest].map((q) => ({ ...q, rx: q.rx * G + off, rz: q.rz * G + off }));
-    add(tube(THREE, rings, { n: 12, oy: absY.spine }), r.mat(0xffffff, { map: paintTorso(THREE, T, skinHex, faceSeed) }), J.spine);
+    const torsoGeo = tube(THREE, rings, { n: 12, oy: absY.spine }), torsoTex = paintTorso(THREE, T, skinHex, faceSeed);
+    torsoCanvas = torsoTex.image;
+    add(torsoGeo, r.mat(0xffffff, { map: torsoTex }), J.spine);
     // below the waist: a flared shell hung from the hips
     if (O.hem === 'jaleco' || O.hem === 'sobretudo' || O.hem === 'vestido') {
       const long = O.hem === 'sobretudo', dress = O.hem === 'vestido';
@@ -315,6 +319,7 @@ export function buildCustomer(r, specIn = {}, { seed = 1 } = {}) {
 
   // ---- accessories
   const accs = spec.acessorios ?? O.acc ?? [];
+  const handsBefore = { L: new Set(J.wristL.children), R: new Set(J.wristR.children) };
   const held = {};
   const hairHex = '#' + L.hair.map((x) => Math.round(x).toString(16).padStart(2, '0')).join('');
   for (const a of accs) {
@@ -388,6 +393,31 @@ export function buildCustomer(r, specIn = {}, { seed = 1 } = {}) {
     shadow = new THREE.Mesh(g, r.mat(0x000000, { opacity: 0.5, transparent: true, depthWrite: false, fogged: 1 }));
     shadow.position.y = 0.012; shadow.name = 'shadow'; root.add(shadow);
   }
+
+  // the "no shadow" customer casts none in the new picture's shadow maps either (the 1998 mode has none)
+  if (!castsShadow) root.traverse((o) => { o.userData.noShadow = true; });
+
+  // ---- the new picture's model (models/clientes): the same joints drive it; null when it stays procedural
+  const keep = [];
+  for (const side of ['L', 'R']) for (const o of J['wrist' + side].children) if (!handsBefore[side].has(o)) keep.push({ obj: o, joint: J['wrist' + side], side });
+  // (dressLater: nothing now; the caller dresses it with dressNow(over), once it has hung its own pieces on the figure: models/entity.js)
+  const dressCtx = {
+    fig, body: fig.children[0], J, L, O, spec, seed: faceSeed, roupa: OUTFITS[spec.roupa] ? roupaName : 'civil-random', base, accs, hipsY0: J.hips.position.y,
+    castsShadow, shadow, torsoCanvas, keep,
+    repaintTorso: T ? (c1) => { const t = paintTorso(THREE, { ...T, c1 }, skinHex, faceSeed), c = t.image; t.dispose(); return c; } : null,
+  };
+  let dress = null;
+  function dressNow(over = {}) {
+    if (dress || procedural || spec.procedural) return dress;
+    dress = dressCustomer(r, { ...dressCtx, ...over });
+    if (dress) {
+      // the model takes the joints' turn every frame, after the game moved them and before the scene's matrices are made
+      const own = root.updateMatrixWorld;
+      root.updateMatrixWorld = function (force) { dress.sync(); return own.call(this, force); };
+    }
+    return dress;
+  }
+  if (!dressLater) dressNow();
 
   // ---- poses
   const all = Object.values(J);
@@ -525,6 +555,7 @@ export function buildCustomer(r, specIn = {}, { seed = 1 } = {}) {
     if (walking) { gait(seq || same ? anim.phase : (estado.fase ?? anim.phase), k); }
     if (estado.falando) { J.head.rotation.x += sw(t * 9) * 0.03; J.head.rotation.y += sw(t * 5.3) * 0.04; }
     if (typeof estado.olhar === 'number') J.head.rotation.y += estado.olhar;
+    dress?.speak(estado.falando ? t : null);
     // the body trails the heading: the caller turns the root at once, the figure catches up in about 0.2 s
     if (seq || same) { const lag = norm(anim.yaw - root.rotation.y); fig.rotation.y += lag; J.head.rotation.y -= lag * 0.5; J.spine.rotation.y -= lag * 0.25; }
     // a change of pose or of gait blends from what was on screen
@@ -546,6 +577,23 @@ export function buildCustomer(r, specIn = {}, { seed = 1 } = {}) {
     get pose() { return state.pose; },
     setPose,
     update,
+    /** The new picture's model, when this customer has it (models/clientes; null: procedural in both pictures). */
+    get modelo() { return dress; },
+    /** With { dressLater: true }: dresses the figure now, if the models are in (null when it stays procedural). */
+    dressNow,
+    /** Lets go of what this customer owns (the model's clone, texture and materials); the caller removes the root from the scene. */
+    dispose() {
+      dress?.dispose();
+      // what this figure made for itself: its geometries, materials and painted textures (the engine's named textures are shared: kept)
+      const seen = new Set();
+      root.traverse((o) => {
+        if (!o.isMesh) return;
+        o.geometry?.dispose();
+        const m = o.material; if (!m || seen.has(m)) return; seen.add(m);
+        const sp = m.userData?.engineSpec; if (sp?.map && typeof sp.opts?.map !== 'string') sp.map.dispose();
+        m.dispose();
+      });
+    },
   };
 }
 

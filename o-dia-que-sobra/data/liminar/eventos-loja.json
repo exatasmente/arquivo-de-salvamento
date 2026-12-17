@@ -1,0 +1,19 @@
+[
+  {
+    "id": "loja-estica",
+    "nome": "A loja que estica",
+    "descricao": "Na noite 23 a loja passa a poder esticar: quando ninguém olha, entram gôndolas a mais e o balcão recua. O evento só arma; o resto é o sistema da loja.",
+    "semanaMin": 4,
+    "horario": ["01:30", "05:00"],
+    "chance": 1,
+    "fixoNoite": 23,
+    "condicoes": { "naoAntes": ["tutorial"] },
+    "local": "loja",
+    "sanidade": 0,
+    "alucinacao": false,
+    "consequencias": [],
+    "repetivel": false,
+    "depende": [],
+    "roteiro": "events/loja-estica.js"
+  }
+]

@@ -27,21 +27,22 @@ import { playBabble, babbleTimeline } from './babble.js';
 import { FASE6_ONESHOTS, FASE6_LOOPS, FASE6_NAMES } from './fase6.js';
 import { SUSTO_ONESHOTS, SUSTO_NAMES } from './susto.js';
 import { WEATHER_ONESHOTS, WEATHER_LOOPS, WEATHER_NAMES } from './weather.js';
+import { LIMINAR_ONESHOTS, LIMINAR_LOOPS, LIMINAR_TRIM, LIMINAR_WET } from './liminar/index.js';
 
 const LEAD = 1.2;          // live events are built this far ahead
 const MAX_HRTF = 6;        // HRTF panners are costly: past this, new one-shots use equal-power
 const MAX_HRTF_LOOPS = 10; // loops are few and long-lived: they may go further
 const SOL_TRIM = 0.7;      // the Sun is kept low
 const SOL_NAMES = new Set(['sol_presenca', 'sol_passos', 'sol_respira', 'sol_sorriso', 'sol_jingle']);
-const WET = { luz_oscila: 0.5, passos_cascalho: 0.6, relogio_volta: 0.5, sol_jingle: 0.9, farmacia_sino: 0.5, passo_azulejo: 0.9, porta_fecha: 0.6, bico_poe: 0.6, disjuntor: 0.8, lampada_estalo: 0.7, apagao: 0.8, sol_passos: 0.8, sol_respira: 0.9, sol_sorriso: 1, sol_presenca: 0.6, moeda: 0.6, gaveta_abre: 0.5 };
+const WET = { luz_oscila: 0.5, passos_cascalho: 0.6, relogio_volta: 0.5, sol_jingle: 0.9, farmacia_sino: 0.5, passo_azulejo: 0.9, porta_fecha: 0.6, bico_poe: 0.6, disjuntor: 0.8, lampada_estalo: 0.7, apagao: 0.8, sol_passos: 0.8, sol_respira: 0.9, sol_sorriso: 1, sol_presenca: 0.6, moeda: 0.6, gaveta_abre: 0.5, ...LIMINAR_WET };
 // Level trims in dB, from the offline measurements (see tools/audio-render.mjs): ambience sits well
 // under the one-shots, and the Sun sits under everything.
 const TRIM_DB = { fluorescente: -13, rodovia: -15, insetos: -5, vento: -15, geladeira: -19, motor_carro: -11, bomba_corre: -8, chuva: -2,
-  sol_presenca: -24, sol_passos: -9, sol_respira: 8, sol_sorriso: -2, apagao: -6, coracao: -5, respiracao: 4, babble: -6, telefone_toca: -6 };
+  sol_presenca: -24, sol_passos: -9, sol_respira: 8, sol_sorriso: -2, apagao: -6, coracao: -5, respiracao: 4, babble: -6, telefone_toca: -6, ...LIMINAR_TRIM };
 const trim = (n) => 10 ** ((TRIM_DB[n] ?? 0) / 20);
-const LOOPS = { ...BASE_LOOPS, ...EXTRA_LOOPS, ...FASE6_LOOPS, ...WEATHER_LOOPS };
+const LOOPS = { ...BASE_LOOPS, ...EXTRA_LOOPS, ...FASE6_LOOPS, ...WEATHER_LOOPS, ...LIMINAR_LOOPS };
 const LOOP_NAMES = Object.keys(LOOPS);
-const ONE = { ...ONESHOTS, ...SOL_ONESHOTS, ...EXTRA_ONESHOTS, ...FASE6_ONESHOTS, ...SUSTO_ONESHOTS, ...WEATHER_ONESHOTS };
+const ONE = { ...ONESHOTS, ...SOL_ONESHOTS, ...EXTRA_ONESHOTS, ...FASE6_ONESHOTS, ...SUSTO_ONESHOTS, ...WEATHER_ONESHOTS, ...LIMINAR_ONESHOTS };
 // Phase 3 levels (dB), from the offline measurements.
 Object.assign(TRIM_DB, { telefone_mudo: -8, sono_pesado: -14, sino_fantasma: -2, motor_sem_som: -3, bomba4_liga: -3 });
 // Sounds that setHallucination never touches: the player's own body and hands, the interface, the voices.

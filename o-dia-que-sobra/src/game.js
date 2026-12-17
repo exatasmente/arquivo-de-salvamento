@@ -18,6 +18,8 @@ import { createTasks } from './systems/tasks.js';
 import { createNarrative } from './systems/narrative.js';
 import { createEvents } from './systems/events.js';
 import { createShift } from './systems/shift.js';
+import { createLiminar } from './systems/liminar/index.js';
+import { mergeEvents, EVENT_FILES } from './systems/liminar/events.js';
 import { createBranches } from './systems/branches.js';
 import { LACO_IDS } from './systems/ties.js';
 import { createCash } from './systems/cash.js';
@@ -93,6 +95,15 @@ async function loadData() {
   try { out.dayoff = await (await fetch('./data/dayoff.pt-BR.json')).json(); } catch { out.dayoff = null; }
   try { out.entidades = await (await fetch('./data/entidades.pt-BR.json')).json(); } catch { out.entidades = null; }
   try { out.branches = await (await fetch('./data/branches.pt-BR.json')).json(); } catch { out.branches = { ramos: [], noites: {}, falas: {} }; }
+  // the liminal expansion's data (one file per part; a missing one only leaves that part empty)
+  out.liminar = {};
+  for (const n of ['calendario', 'breakers', 'substituto', 'promotores', 'voz', 'espacos-a', 'espacos-b', 'espacos-c', 'espacos-d']) {
+    try { out.liminar[n] = await (await fetch(`./data/liminar/${n}.pt-BR.json`)).json(); } catch { /* not built yet */ }
+  }
+  // the liminal parts' events, one file each, joined to the base ones (a missing or broken file leaves its part without events)
+  const parts = {};
+  for (const n of EVENT_FILES) { try { parts[n] = await (await fetch(`./data/liminar/eventos-${n}.json`)).json(); } catch { /* not there */ } }
+  try { out.events = mergeEvents(out.events, parts, (id, n) => console.error(`liminar: duplicate event id ${id} (eventos-${n})`)); } catch (e) { console.error('liminar events', e.message); }
   return out;
 }
 
@@ -167,6 +178,8 @@ export async function createGame({ root, render, input, params }) {
       pickHint: { keyboard: 'Tab escolhe o objetivo', gamepad: '\u25C4 \u25BA escolhe o objetivo', touch: 'toque numa linha para marcar' }[input.device()] || '',
       fuels: Object.values(data.items.combustiveis).map((f) => ({ nome: f.nome, cor: f.cor })),
       aconteceu: branches ? branches.log() : [],
+      notas: liminar ? liminar.sheetLines() : [],
+      stamps: progression.st.week >= 2 ? Object.fromEntries(tasks.list.filter((t) => t.done).map((t) => [t.id, tasks.doneStamp(t)]).filter((e) => e[1])) : null,
     }),
     inventory: () => ({ slots: inventory.slots, sel: inventory.sel, flash: inventory.flash }),
     tick: () => tick,
@@ -222,6 +235,7 @@ export async function createGame({ root, render, input, params }) {
     const out = [], tier = progression.ties.tier(), L = data.dialogue.telefone550.confianca?.[tier];
     if (L && progression.st.day > 1) out.push(L[(progression.st.day + progression.st.seed) % L.length]);
     out.push(...branches.callLines());
+    if (liminar) out.push(...liminar.callLines());
     return out;
   };
   narrative.hooks.after = async () => { if (progression.st.day === 6 && !branches.done('r4', 'aceitar') && !branches.done('r4', 'recusar')) await branches.offer('r4'); };
@@ -234,6 +248,8 @@ export async function createGame({ root, render, input, params }) {
   const closing = createClosing(bus, { world, render, interaction, time, tasks, progression, ui, customers, narrative, goals, inventory, chores, cash, data, lastNight: rules.campanha.ultimaNoite });
   tasks.attachClosing(closing);
   const shift = createShift(bus, { nonexistent, branches, prep, closing, time, progression, sanity, customers, tasks, events, narrative, inventory, player, world, ui, save, rules, data, input, cash, office, chores, medication, coffee, mirror });
+  // the liminal expansion (systems/liminar): the plan of the night, the arbiter, the breakers, the spaces; `liminar.inside` stops the outside world in `step`
+  const liminar = createLiminar(bus, { world, render, input, opts, rules, kit, interaction, inventory, ui, time, player, progression, sanity, entity, events, customers, traffic, tasks, chores, closing, cameras, narrative, office, lighting, weather, goals, hoses, cash, secrets, coffee, campaign, medication, audioSys, nonexistent, branches, prep, mirror, save, shift, data });
 
   // on the phone the passing lines (the teaching, the hints, the speech, how to let go) sit in one place above the thumbs (mobile.css);
   // the objective of the night stays at the top, under the clock
@@ -263,7 +279,7 @@ export async function createGame({ root, render, input, params }) {
 
   // ------------------------------------------------------------------ states
   function showTitle() {
-    state = 'title'; shift.abort(); audioSys.stopAmbient(); extraNow = false; if (extraRun) { extraRun.dispose?.(); extraRun = null; } branches.reset();
+    state = 'title'; shift.abort(); liminar.reset(); audioSys.stopAmbient(); extraNow = false; if (extraRun) { extraRun.dispose?.(); extraRun = null; } branches.reset();
     ui.hideHud(true); ui.toggleSheet(false); ui.setObjective(null); ui.setTotal(null); ui.setCalendar(null); ui.setClock(null);
     input.setMode('ui', render.canvas);
     campaign.reset(); leaveDayOff(true); thaw();
@@ -503,7 +519,7 @@ export async function createGame({ root, render, input, params }) {
   }
   // ------------------------------------------------------------------ "save now", and the card as a file (systems/snapshot.js)
   const snapSys = () => ({
-    bus, ui, time, progression, sanity, inventory, medication, cash, player, tasks, chores, customers, goals, narrative, events, branches, nonexistent, prep, closing, office, world, shift, data,
+    bus, ui, time, progression, sanity, inventory, medication, cash, player, tasks, chores, customers, goals, narrative, events, branches, nonexistent, prep, closing, office, world, shift, data, liminar,
     nightSeed: nightSeedNow, baseSeed, entity, dayoff, state, weather,
     refresh: () => { ui.setClock(time.text()); ui.setCalendar(calText()); ui.setPrep(prep.text() || closing.text()); ui.showInventory(); },
   });
@@ -665,7 +681,7 @@ export async function createGame({ root, render, input, params }) {
     setSanity: (v) => audioSys.audio?.setSanity?.(v), get raw() { return audioSys.audio; }, sys: audioSys,
   };
   async function enterDayOff() {
-    state = 'dayoff'; time.pause(); shift.abort(); audioSys.stopAmbient(); audioSys.init();
+    state = 'dayoff'; time.pause(); shift.abort(); liminar.reset(); audioSys.stopAmbient(); audioSys.init();
     ui.el.inv.hidden = true;
     ui.hideHud(true); ui.toggleSheet(false); ui.setObjective(null); ui.setTotal(null); ui.setCalendar(null); ui.setClock(null); ui.closeModal(); modalCount = 0; ui.setCarryHint(null);
     input.setMode('play', render.canvas);
@@ -680,7 +696,7 @@ export async function createGame({ root, render, input, params }) {
     audioSys.init();
     const st = progression.st;
     state = 'play'; modalCount = 0; extraNow = true;
-    shift.abort(); entity.reset(); customers.clear(); customers.enable(false); chores.clear(); tasks.clear(); events.reset(); branches.reset(); cash.reset(); office.reset(); coffee.reset(); mirror.reset();
+    shift.abort(); liminar.reset(); entity.reset(); customers.clear(); customers.enable(false); chores.clear(); tasks.clear(); events.reset(); branches.reset(); cash.reset(); office.reset(); coffee.reset(); mirror.reset();
     ui.closeModal(); ui.hideHud(false); ui.toggleSheet(false); ui.coach(null);
     input.setMode('play', render.canvas); input.lock();
     audioSys.startAmbient();
@@ -740,21 +756,23 @@ export async function createGame({ root, render, input, params }) {
     const P = progression, T = P.ties, tier = T.tier(), laco = LACO_IDS.reduce((a, k) => a + Math.max(0, T.laco(k)), 0);
     if (id === 1) return { chegam: [P.hasFlag('r1:fiar') && 'rafael', P.hasFlag('r9:devolver') && 'cida', P.hasFlag('r2:ficou') && 'morador'].filter(Boolean), saudacao: tier === 'neutro' ? undefined : tier, placa: T.solHigh() ? 'frente' : undefined };
     if (id >= 2 && id <= 4) return { conf: tier === 'neutro' ? undefined : tier, laco: laco >= 3 };
+    if (id === 5) return { farol: P.hasFlag('moeda:usada') };      // the S6 way: the car of the last row lights its headlights one frame earlier (cutscenes/final5.js)
     return null;
   }
   // the endings: the cutscene `final<id>` (src/cutscenes) when there is one, then `ending:done` and the screen of the ending
-  bus.on('ending', async ({ id }) => {
-    state = 'ending'; time.pause(); shift.abort(); audioSys.stopAmbient(); entity.reset(); lighting.dawnOff();
+  bus.on('ending', async ({ id, via }) => {
+    state = 'ending'; time.pause(); shift.abort(); liminar.reset(); audioSys.stopAmbient(); entity.reset(); lighting.dawnOff();
     ui.hideHud(true); ui.toggleSheet(false); ui.setObjective(null); ui.setTotal(null); ui.setCalendar(null); ui.setClock(null); ui.closeModal(); modalCount = 0;
     input.setMode('ui', render.canvas);
     const done = () => bus.emit('ending:done', { id });
     let played = false;
     try {
       const cs = await import('./cutscenes/player.js');
-      if (cs.CUTSCENES['final' + id]) {
+      const csName = 'final' + id + (via === '4b' ? 'b' : '');      // the ending 4 by the Substitute has its own scene (cutscenes/final4b.js)
+      if (cs.CUTSCENES[csName]) {
         const blocks = save.card.blocks();
         cs.configureCutscenes({ render, audio: () => audioSys.audio, seed: baseSeed });
-        cs.playCutscene('final' + id, { render, audio: () => audioSys.audio, seed: baseSeed, blocks, cast: data.cast, variant: endingVariant(id), skippable: true, onEnd: done });
+        cs.playCutscene(csName, { render, audio: () => audioSys.audio, seed: baseSeed, blocks, cast: data.cast, variant: endingVariant(id), skippable: true, onEnd: done });
         played = true;
       }
     } catch (e) { console.warn('the ending cutscene did not play:', e.message); }
@@ -831,7 +849,7 @@ export async function createGame({ root, render, input, params }) {
     fx = sanity.fx(simT);
     if (medication.active('cor')) fx.filter = `saturate(0.3) contrast(0.9)${fx.filter ? ' ' + fx.filter : ''}`;
     fx.black = Math.max(entity.black, 0);
-    fx.droop = medication.sleepy; fx.lid = medication.sleepy / 0.55 * 0.28 + (medication.blinking ? 0.4 : 0); fx.black = Math.max(medication.fade, entity.black, events.state.cut || 0);
+    fx.droop = medication.sleepy; fx.lid = medication.sleepy / 0.55 * 0.28 + (medication.blinking ? 0.4 : 0); fx.black = Math.max(medication.fade, entity.black, events.state.cut || 0, liminar.black);
     // hidden: the view is through the crack of the door, darker
     if (entity.hidden) { fx.lid = Math.max(fx.lid || 0, 0.34); fx.filter = `brightness(0.5)${fx.filter ? ' ' + fx.filter : ''}`; fx.vignette = Math.max(fx.vignette, 0.7); }
     time.step(dt);
@@ -843,23 +861,27 @@ export async function createGame({ root, render, input, params }) {
     medication.update(dt); coffee.update(dt); mirror.update(dt, simT);
     if (intent.acts.some((a) => a.type === 'down')) medication.blink();
     inventory.hand.position.set(0.3 + Math.sin(simT * 11.3) * fx.hand, -0.3 + Math.sin(simT * 8.7 + 1) * fx.hand, -0.6);
-    tasks.update(dt);
-    chores.update(dt);
-    closing.update();
-    traffic.update(dt);
-    customers.update(dt, simT);
-    nonexistent.update(dt, customers.list);
-    narrative.update(dt);
-    if (time.minutes >= 0) events.update(dt, simT);      // (the preparation before 00:00 has no scare events)
-    if (time.minutes >= 0 && !extraNow) branches.update(dt, simT);
-    if (extraRun && extraRun.update(dt, simT)) { extraRun.dispose?.(); extraRun = null; }
-    prep.update(dt);
-    cameras.update(dt, simT);
+    const away = liminar.inside;      // in a liminal space the outside world is not stepped (the clock is: that is the price)
+    if (time.minutes >= 0 && !extraNow) liminar.update(dt, simT);
+    if (!away) {
+      tasks.update(dt);
+      chores.update(dt);
+      closing.update();
+      traffic.update(dt);
+      customers.update(dt, simT);
+      nonexistent.update(dt, customers.list);
+      narrative.update(dt);
+      if (time.minutes >= 0) events.update(dt, simT);      // (the preparation before 00:00 has no scare events)
+      if (time.minutes >= 0 && !extraNow) branches.update(dt, simT);
+      if (extraRun && extraRun.update(dt, simT)) { extraRun.dispose?.(); extraRun = null; }
+      prep.update(dt);
+      if (!liminar.hidesCameras) cameras.update(dt, simT);
+    }
     const a = world.areaAt(player.st.x, 1, player.st.z);
     sanity.update(dt, { danger: world.danger(a), lit: lighting.litAt(player.st.x, player.st.z) || (inventory.flash.on && inventory.flash.charge > 0), calmArea: a && (a.id === 'loja' || a.id === 'escritorio') });
     const dng = world.danger(a);
-    if (time.minutes >= 0) entity.update(dt, simT, { sanity: sanity.value, danger: dng, breath: intent.breath });      // (nor the Sun)
-    entity.darkTick(dt, dng >= 3 && !lighting.litAt(player.st.x, player.st.z) && !(inventory.flash.on && inventory.flash.charge > 0));
+    if (time.minutes >= 0 && !away) entity.update(dt, simT, { sanity: sanity.value, danger: dng, breath: intent.breath });      // (nor the Sun)
+    if (!away) entity.darkTick(dt, dng >= 3 && !lighting.litAt(player.st.x, player.st.z) && !(inventory.flash.on && inventory.flash.charge > 0));
     if (entity.done) { campaign.attacked(); return; }   // the Sun reached the player: ending 4
     shift.update(dt); campaign.update(dt);
     world.update(simT, dt, wx());
@@ -1042,7 +1064,7 @@ export async function createGame({ root, render, input, params }) {
     if (state === 'play') goals.frame(0, simT, render.camera, { w: render.size.cssW, h: render.size.cssH }, true);
     hoses.update();
     mirror.draw();
-    cameras.draw();
+    if (!liminar.hidesCameras) cameras.draw();
     render.draw();
   }
 
@@ -1064,7 +1086,7 @@ export async function createGame({ root, render, input, params }) {
   }
   if (dbg.day || dbg.week || dbg.dayoff || dbg.ending || dbg.secrets) debugStart();
   const api = {
-    bus, campaign, secrets, get dayoff() { return dayoff; }, entity, medication, coffee, mirror, world, time, player, sanity, progression, inventory, lighting, interaction, customers, traffic, tasks, chores, cash, office, narrative, events, branches, cameras, nonexistent, shift, save, ui, audioSys, data,
+    bus, campaign, liminar, secrets, get dayoff() { return dayoff; }, entity, medication, coffee, mirror, world, time, player, sanity, progression, inventory, lighting, interaction, customers, traffic, tasks, chores, cash, office, narrative, events, branches, cameras, nonexistent, shift, save, ui, audioSys, data,
     opts, setLookMode, goals, prep, closing, hoses, planWalk, walkToGoal, get walking() { return walkTo; }, step, draw, showTitle, startNight, continueRun, openPause, resume,
     endingVariant, saveNow, exportCard, importCard, snapshot, get restoreNotes() { return restoreNotes; },
     get extraRun() { return extraRun; }, get extraNow() { return extraNow; },

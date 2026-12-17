@@ -9,6 +9,7 @@
 //   buildProp(r, name, { seed, ...options }) -> { root, kind, ...extras }
 //     root: THREE.Group, the object on the floor (y = 0) near the origin, front toward +z.
 //   placeProp(builder, name, { pos, ry, area, ...options }) -> { dyn, kind, ...extras }  (used by posto.js)
+import { dressNozzle } from './swap.js';
 import { D, lift, decalOf, FUEL, FUEL_KEYS, paintFuel, fuelUV, createBuilder, createDisplay, paintSol, paintPoster, canvasTexture, cellUV, drawSeg, tex, mulberry32, mergeGeos, tecladoUV } from '../scenes/paint.js';
 import { buildCar } from './car.js';
 import { buildMoto } from './moto.js';
@@ -218,7 +219,9 @@ const NOZZLE = (T) => mergeGeos(T, [
   { geo: new T.CylinderGeometry(0.011, 0.011, 0.16, 5), matrix: tmpM(T, [0, -0.12, 0.05]) }]);
 
 function nozzleMesh(c, key) {
-  const m = c.mesh(NOZZLE(c.T), D(FUEL[key].color), [0, 0, 0]); m.name = 'bico-' + key; m.userData.bico = key; return m;
+  const m = c.mesh(NOZZLE(c.T), D(FUEL[key].color), [0, 0, 0]); m.name = 'bico-' + key; m.userData.bico = key;
+  dressNozzle(m, key);   // (the new picture's models give it their nozzle's shape and paint while they are on: models/swap.js)
+  return m;
 }
 
 // The breaker board: one switch per area, with a three-letter label painted on a 3x5 pixel font.
@@ -372,7 +375,7 @@ const DEFS = {
     };
     const front = face(c, o.n);
     const turn = new T.Matrix4().makeRotationY(Math.PI);
-    const c2 = c.builder.ctx({ pos: [0, 0, 0], ry: Math.PI, area: c.area, matrix: c.base.clone().multiply(turn) });
+    const c2 = c.builder.ctx({ pos: [0, 0, 0], ry: Math.PI, area: c.area, matrix: c.base.clone().multiply(turn), layer: c.layer });   // (the back face goes to the same layer as the front)
     c.dyn.add(c2.dyn);
     const back = face(c2, o.n ? o.n + 4 : undefined);
     if (o.adesivo !== false) { // and on both sides of the body
@@ -1236,7 +1239,7 @@ const WALL_KINDS = new Set(['relogio', 'calendario', 'quadro-tarefas', 'cartaz',
 export function hasProp(name) { return Object.prototype.hasOwnProperty.call(DEFS, name); }
 
 /** Place a prop in a posto builder: static parts go to the shared buckets, the rest to `dyn`. */
-export function placeProp(builder, name, { pos = [0, 0, 0], ry = 0, area = 'externa', euler = null, scale = null, ...opts } = {}) {
+export function placeProp(builder, name, { pos = [0, 0, 0], ry = 0, area = 'externa', euler = null, scale = null, layer = null, ...opts } = {}) {
   if (!hasProp(name)) throw new Error('objeto desconhecido: ' + name);
   // `euler` ([rx, ry, rz]) and `scale` ([sx, sy, sz]) are optional (the editor's entities); without them it is the plain yaw placement
   const tilted = (euler && (euler[0] || euler[2])) || (scale && scale.some((v) => v !== 1));
@@ -1244,9 +1247,9 @@ export function placeProp(builder, name, { pos = [0, 0, 0], ry = 0, area = 'exte
   if (tilted) {
     const T = builder.ctx({ area }).T;
     const m = new T.Matrix4().compose(new T.Vector3(...pos), new T.Quaternion().setFromEuler(new T.Euler(euler?.[0] ?? 0, euler?.[1] ?? ry, euler?.[2] ?? 0)), new T.Vector3(...(scale ?? [1, 1, 1])));
-    c = builder.ctx({ pos, ry, area, matrix: m });
+    c = builder.ctx({ pos, ry, area, matrix: m, layer });
     c.dyn.rotation.set(euler?.[0] ?? 0, euler?.[1] ?? ry, euler?.[2] ?? 0); if (scale) c.dyn.scale.set(...scale);
-  } else c = builder.ctx({ pos, ry, area });
+  } else c = builder.ctx({ pos, ry, area, layer });   // (`layer`: the static parts a model of the new picture replaces, see scenes/paint.js)
   const extras = DEFS[name](c, opts) || {};
   // descriptors, not a spread: the getters of the extras (`jammed`, `load`, `full`...) stay live
   return Object.defineProperties({ dyn: c.dyn, kind: name }, Object.getOwnPropertyDescriptors(extras));

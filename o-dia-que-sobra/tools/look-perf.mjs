@@ -3,6 +3,7 @@
 // in the same page (three rounds, the median of each), so the drift of the machine is seen by all of them.
 //   PLAYWRIGHT_CORE=<playwright-core> node tools/look-perf.mjs [--views loja,bombas,monitor] [--frames 8] [--rounds 3] [--configs "1998,alto,leve (celular)"] [--size 1280x720] [--phone 844x390]
 // Each line: view, configuration, the picture's size, ms per frame (median), draw calls and triangles of the frame (all passes).
+import { launch } from '../../tools/browser.mjs';      // GPU when there is one, and the machine's queue of browsers
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -19,7 +20,7 @@ const frames = Number(arg('frames', 8)), rounds = Number(arg('rounds', 3)), only
 const dims = (s) => String(s).split('x').map(Number);
 const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml' };
 const srv = await new Promise((res) => { const s = http.createServer((req, rs) => { const p = path.join(ROOT, decodeURIComponent(req.url.split('?')[0])); if (!p.startsWith(ROOT) || !fs.existsSync(p) || fs.statSync(p).isDirectory()) { rs.writeHead(404); rs.end(); return; } rs.writeHead(200, { 'content-type': MIME[path.extname(p)] || 'application/octet-stream' }); fs.createReadStream(p).pipe(rs); }); s.listen(0, '127.0.0.1', () => res(s)); });
-const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome', headless: true, args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--mute-audio', '--no-sandbox'] });
+const browser = await launch(chromium, { executablePath: '/usr/bin/google-chrome', headless: true, args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--mute-audio', '--no-sandbox'] });
 
 // [label, mode, tier or params, viewport]
 const desktop = dims(arg('size', '1280x720')), phone = dims(arg('phone', '844x390'));

@@ -1,0 +1,35 @@
+{
+  "_formato": "O posto da promoção (espaço A, parte 4a): os textos que o jogador lê e os números da visita. O código é src/systems/liminar/space-a.js e as peças src/scenes/liminar/era1998.js. A data da ficha de ponto não está aqui: é aberta em tempo de execução por systems/vault.js. Nenhuma resposta de segredo.",
+  "versao": 1,
+  "dica": "Lá dentro, o tempo é outro. Cada minuto custa cinco aqui fora.",
+  "gaveta": {
+    "comMoeda": "Pagar a gaveta com a moeda antiga",
+    "semMoeda": "Gaveta da registradora (SÓ MOEDA)",
+    "semMoedaDica": "A gaveta não abre. O aviso de papelão pede uma moeda.",
+    "vazia": "Gaveta da registradora",
+    "vaziaDica": "A gaveta não abre mais."
+  },
+  "ficha": {
+    "titulo": "FICHA DE PONTO",
+    "linhas": ["Dentro da gaveta, uma ficha de ponto de papel grosso, dobrada ao meio.", "O nome foi riscado. Só a última linha está preenchida, a lápis:"],
+    "saida": "Saída: {data}",
+    "fim": "A moeda ficou na bandeja da registradora.",
+    "guardar": "GUARDAR A FICHA",
+    "semCripto": "A letra a lápis está apagada demais para ler."
+  },
+  "pecas": {
+    "cartaz": ["PROMOÇÃO", "O POSTO QUE", "NUNCA FECHA"],
+    "cavalete": ["PROMOÇÃO", "SÓ HOJE"],
+    "aviso": ["SÓ MOEDA", "PROMOÇÃO"],
+    "precos": ["1,05", "1,07", "0,89", "1,09"],
+    "bombas": ["1,05", "1,07", "1,09", ""]
+  },
+  "visita": {
+    "sanidadePrimeira": -5,
+    "atencaoPrimeira": 1,
+    "atencaoFicha": 1,
+    "fecharPortaSanidade": -2,
+    "relogioInicio": "23:50",
+    "fechamento": "00:00"
+  }
+}

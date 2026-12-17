@@ -10,3 +10,6 @@ out/
 captures/
 __pycache__/
 *.pyc
+# local test frames written by the liminar shot tools
+o-dia-que-sobra/shots-d/
+o-dia-que-sobra/shots-film/

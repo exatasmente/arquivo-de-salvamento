@@ -1,0 +1,23 @@
+[
+  {
+    "id": "casa-armar",
+    "nome": "A casa atrás da porta",
+    "descricao": "A porta do banheiro masculino, à noite, abre para a cozinha de casa. Só arma a porta; a casa e o descanso são systems/liminar/space-d.js.",
+    "semanaMin": 4,
+    "horario": ["01:30", "05:00"],
+    "chance": 1,
+    "intervaloMin": 30,
+    "maxPorNoite": 1,
+    "condicoes": {
+      "sanidadeMax": 39.9,
+      "naoAntes": ["tutorial"]
+    },
+    "local": "banheiros",
+    "sanidade": 0,
+    "alucinacao": false,
+    "consequencias": [],
+    "repetivel": true,
+    "depende": [],
+    "roteiro": "events/casa-armar.js"
+  }
+]

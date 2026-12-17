@@ -2,6 +2,7 @@
 // with only touch, they look like the game (the chain's material of 1998; no browser button, scrollbar or blue ring), keep touch targets of 44 px, and the film
 // mode shows none of them. The pure parts run always; the browser ones need a Chrome and playwright-core:
 //   PLAYWRIGHT_CORE=<folder> LOOK=1998 node --test test/menus.test.mjs        (LOOK=1998 draws the lighter picture: pages load in time on a machine without a GPU)
+import { launch } from '../../tools/browser.mjs';      // GPU when there is one, and the machine's queue of browsers
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
@@ -84,7 +85,7 @@ async function withGame(fn, { touch = false, pad = false, size = null, look = LO
   });
   await new Promise((ok) => srv.listen(0, '127.0.0.1', ok));
   const base = `http://127.0.0.1:${srv.address().port}/o-dia-que-sobra/index.html`;
-  const browser = await chromium.launch({ executablePath: process.env.CHROME ?? '/usr/bin/google-chrome', args: ['--mute-audio', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--no-sandbox'] });
+  const browser = await launch(chromium, { executablePath: process.env.CHROME ?? '/usr/bin/google-chrome', args: ['--mute-audio', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--no-sandbox'] });
   try {
     const ctx = await browser.newContext({ ...(touch ? { viewport: size ?? { width: 390, height: 844 }, isMobile: true, hasTouch: true } : { viewport: size ?? { width: 1280, height: 720 } }), serviceWorkers: 'block' });
     ctx.setDefaultTimeout(120000);

@@ -10,6 +10,7 @@
 //    on the card; the debug block never carries an answer.
 //
 // Nothing here reads a real clock or draws a random number; the date in the file header is not part of the simulation.
+import { cleanLim, cleanSnapLim } from './liminar/rules.js';
 
 export const CARD_FORMAT = 'o-dia-que-sobra.card';
 export const FILE_VERSION = 1;
@@ -28,6 +29,7 @@ export const EXACTNESS_NOTES = [
   'Cars or customers of events (the empty car, the dark car) are not saved: their event is what brings them back.',
   'A story branch script that is running (a street dweller who is talking, the forged note being found) starts again from its beginning; what was already chosen (the choices, the three hidden measures, the flags) is in the run and comes back exact. The street dweller asleep on the pavement is put back. The extra Sunday does not save in the middle.',
   'The woman who waits in the shop (R6) comes in again from the door and her hour is counted again from there (the Sun\'s truce already given is kept, in the machine\'s own state); the bag, the tape, the photograph and the car in the back stall (R6 to R10) are props that come back in their places, and the one that was not looked at yet is laid down again when it is not looked at.',
+  'The liminal expansion (systems/liminar): a space (the posto of 1998, the corridor, the house) is never saved inside ("Não dá para salvar daqui."); a Substitute that was working in the dark starts its shadow again; a call of the Voice that was waiting starts from its beginning; a cutout\'s jump in progress waits for the next one. The breakers (all of them, and who put each off), the Sun\'s attention given tonight and the armed windows come back exact.',
   'The change tray, the pump panel and any dialogue are modals: the pause cannot open while one is open, so nothing is ever saved inside one.',
 ];
 
@@ -46,6 +48,7 @@ export function whyNotNow(S) {
   if (!S.shift.open) return 'A noite já fechou.';
   if (S.cash.closed) return 'O caixa já foi fechado: a noite termina e salva sozinha.';
   if (S.medication.out) return 'Não dá para salvar apagado.';
+  if (S.liminar) { const why = S.liminar.whyNotNow(); if (why) return why; }
   return null;
 }
 
@@ -74,7 +77,7 @@ export function captureNight(S) {
       x: p.x, z: p.z, yaw: p.yaw, pitch: p.pitch, crouch: p.crouch, stamina: p.stamina, tired: p.tired, eye: p.eye, lift: p.lift, liftTo: p.liftTo,
       carryHeavy: p.carryHeavy, pushing: p.pushing, hideYaw: p.hideYaw ?? null, frozen: p.frozen,
     },
-    tasks: tasks.list.filter((t) => t.kind !== 'carro' && t.kind !== 'cliente').map((t) => ({ id: t.id, text: t.text, done: t.done, failed: t.failed, kind: t.kind, prep: Boolean(t.prep), penalized: Boolean(t.penalized), paid: Boolean(t.paid) })),
+    tasks: tasks.list.filter((t) => t.kind !== 'carro' && t.kind !== 'cliente').map((t) => ({ id: t.id, text: t.text, done: t.done, failed: t.failed, kind: t.kind, prep: Boolean(t.prep), penalized: Boolean(t.penalized), paid: Boolean(t.paid), ...(Number.isFinite(t.at) ? { at: round(t.at, 100) } : {}), ...(t.crooked ? { crooked: { stamp: Math.round(t.crooked.stamp) } } : {}) })),
     shelves, stock: tasks.describeStock(), chores: chores.describeChores(),
     world: { doors, shut: [...world.shut], breakers },
     goal: goals.key || null,
@@ -87,6 +90,7 @@ export function captureNight(S) {
     recurring: [...(customers.nightRecurring || [])],
     customers: customers.describeAll(),
     sun,
+    ...(S.liminar ? { lim: S.liminar.snapshotState() } : {}),
     debug: debugBlock(S),
   };
 }
@@ -126,6 +130,7 @@ export function debugBlock(S) {
     tarefasFeitas: tasks.list.filter((t) => t.done).length,
     sol: { estado: e.state, x: Math.round(e.ent.root.position.x * 10) / 10, z: Math.round(e.ent.root.position.z * 10) / 10, visivel: e.ent.root.visible, distancia: Math.round(Math.hypot(e.ent.root.position.x - p.x, e.ent.root.position.z - p.z) * 10) / 10, alvo: e.S.target || null, tempo: Math.round((e.S.t || 0) * 10) / 10 },
     evento: events.active || null, planoDeEventos: events.plan,
+    ...(S.liminar ? { liminar: S.liminar.debug() } : {}),
     historia: { escolhas: st.escolhas.map((e) => `${e.b}:${e.k}@${e.d}`), medidas: JSON.parse(JSON.stringify(st.ties)), metaPct: { ...st.metaPct } },
   };
 }
@@ -172,6 +177,8 @@ export function restoreNight(S, snap) {
   const apply = (t, s) => {
     if (s.done && !t.done) resolveTask(t);
     t.failed = Boolean(s.failed) && !t.done; t.penalized = Boolean(s.penalized); t.paid = Boolean(s.paid); t.text = s.text; t.prep = Boolean(s.prep);
+    if (Number.isFinite(s.at) && t.done) t.at = s.at;
+    if (s.crooked && Number.isFinite(s.crooked.stamp)) { t.crooked = { stamp: Math.round(s.crooked.stamp) }; t.done = true; t.at = Math.round(s.crooked.stamp); }
   };
   const saved = snap.tasks || [], seen = new Set();
   for (const s of saved) {
@@ -215,6 +222,8 @@ export function restoreNight(S, snap) {
   for (const id of snap.world?.shut || []) if (world.doors[id]) { world.setDoor(id, 0); world.state.doors[id] = 0; world.shut.add(id); }
   const br = world.posto.breakers;
   if (br) for (const [a, on] of Object.entries(snap.world?.breakers || {})) if (CLOSING_BREAKERS.includes(a) && !chores.isTripped(a)) br.setOn(a, Boolean(on));
+  // 6b. the liminal expansion: every breaker and who put it off (the faults came back with the tasks), the armed windows, what each part keeps
+  if (S.liminar && snap.lim) S.liminar.restoreState(snap.lim);
 
   // 7. the numbers: sanity, pills, the night's score, the register's report, what the events had done
   sanity.reset(clamp(Number(snap.sanity), 0, 100), S.nightSeed);
@@ -369,6 +378,7 @@ export function parseCardFile(text, size = 0, { lastNight = 24 } = {}) {
       if (!Number.isInteger(r.day) || r.day < 1 || r.day > lastNight + 1) throw new Error('run.day');
       if (!Number.isInteger(r.week) || r.week < 1 || r.week > 5) throw new Error('run.week');
       if (typeof r.wallet !== 'number') throw new Error('run.wallet');
+      if (r.lim !== undefined) r.lim = cleanLim(r.lim);
       if (r.snap !== undefined) {
         const s = r.snap;
         if (!isObj(s) || s.v !== SNAP_VERSION) throw new Error('snap.v');
@@ -377,6 +387,7 @@ export function parseCardFile(text, size = 0, { lastNight = 24 } = {}) {
         else {
           if (typeof s.minutes !== 'number' || s.minutes < -60 || s.minutes > 360) throw new Error('snap.day');
           if (!Array.isArray(s.tasks) || !isObj(s.cash) || !isObj(s.inv) || !isObj(s.player) || !isObj(s.customers) || !Array.isArray(s.customers.list)) throw new Error('snap.shape');
+          if (s.lim !== undefined) s.lim = cleanSnapLim(s.lim);
         }
       }
       card.run = r;

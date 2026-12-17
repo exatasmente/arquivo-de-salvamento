@@ -190,7 +190,7 @@ function postSource(p) {
   float z0 = linZ(uv);
   vec3 P = viewPos(uv, z0);
   vec3 Nv = normalize(cross(dFdx(P), dFdy(P)) + vec3(0.0, 0.0, 1e-6));   // (the derivatives stay out of the branch below)
-  if (Nv.z < 0.0) Nv = -Nv;
+  if (Nv.z > 0.0) Nv = -Nv;   // (z grows into the screen: a face toward the eye has its normal pointing to smaller z)
   if (z0 < uFar * 0.6) {
     float rpx = clamp(p_aoRadius * 0.5 * uRes.y / (uTanHalf * z0), 3.0, 0.07 * uRes.y);
     float a0 = hq(gl_FragCoord.xy) * 6.2831;
@@ -396,7 +396,7 @@ export const PRERENDER = defineLook({
     shadowFov: { type: 'number', label: 'Abertura da sombra de uma lâmpada (graus)', min: 70, max: 130, step: 5, default: 120 },
     flashShadow: { type: 'bool', label: 'Sombra da lanterna', default: true },
     aoTaps: { type: 'enum', label: 'Oclusão ambiente: amostras (0 = sem)', options: [0, 4, 8], default: 8 },
-    ao: { type: 'number', label: 'Oclusão ambiente', min: 0, max: 1, step: 0.05, default: 0.75 },
+    ao: { type: 'number', label: 'Oclusão ambiente', min: 0, max: 1, step: 0.05, default: 0.45 },
     aoRadius: { type: 'number', label: 'Alcance da oclusão (m)', min: 0.2, max: 1.5, step: 0.05, default: 0.6 },
     ambient: { type: 'number', label: 'Luz ambiente (fração)', min: 0, max: 1.5, step: 0.05, default: 0.7 },
     lamps: { type: 'number', label: 'Força das lâmpadas', min: 0.5, max: 2.5, step: 0.05, default: 1.3 },

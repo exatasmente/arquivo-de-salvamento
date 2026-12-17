@@ -2,6 +2,7 @@
 //   PLAYWRIGHT_CORE=<playwright-core> OUT_DIR=<folder> node tools/look-shots.mjs [--looks atual,novo,1998] [--tiers alto,medio,leve]
 //        [--views loja,balcao,...] [--size 1280x720] [--perf] [--prefix look-novo]
 // "atual" is the game before the new look (the n64 at 384 px, drawn through its own render settings).
+import { launch } from '../../tools/browser.mjs';      // GPU when there is one, and the machine's queue of browsers
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -32,7 +33,7 @@ const tagExtra = arg('tag', '');
 
 const srv = await new Promise((res) => { const s = http.createServer((req, rs) => { const p = path.join(ROOT, decodeURIComponent(req.url.split('?')[0])); if (!p.startsWith(ROOT) || !fs.existsSync(p) || fs.statSync(p).isDirectory()) { rs.writeHead(404); rs.end(); return; } rs.writeHead(200, { 'content-type': MIME[path.extname(p)] || 'application/octet-stream' }); fs.createReadStream(p).pipe(rs); }); s.listen(0, '127.0.0.1', () => res(s)); });
 const port = srv.address().port;
-const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome', headless: true, args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--mute-audio', '--no-sandbox'] });
+const browser = await launch(chromium, { executablePath: '/usr/bin/google-chrome', headless: true, args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--mute-audio', '--no-sandbox'] });
 const results = [];
 for (const look of looks) for (const tier of (look === 'novo' ? tiers : [''])) {
   const page = await browser.newPage({ viewport: { width: W, height: H }, hasTouch: PHONE, isMobile: PHONE });

@@ -2204,6 +2204,7 @@ try {
   else if (ARGS[0] === '--drops') { await dropCheck(browser, base, 'desktop', 'desktop'); if (!process.env.ONLYDESK) await dropCheck(browser, base, 'mobile', 'celular'); }
   else if (ARGS[0] === '--round2') { await roundTwo(browser, base, 'desktop', 'desktop'); await roundTwo(browser, base, 'mobile', 'celular'); }
   else if (ARGS[0] === '--lock') await lockCheck(browser, base, 'desktop', 'desktop');
+  else if (/^--liminar-/.test(ARGS[0])) { const m = await import(`./liminar-${ARGS[0].slice(10)}.mjs`); for (const f of await m.run({ browser, base })) failures.push(f); }
   else if (ARGS[0] === '--ending4') await ending4(browser, base, 'desktop', 'desktop');
   else if (ARGS[0] === '--tutorial') {
     const { page, errs } = await openPage(browser, base, 'desktop', 'debug&manual&silent&nointro');

@@ -1,0 +1,19 @@
+[
+  {
+    "id": "substituto-preludio",
+    "nome": "Heitor na prateleira",
+    "descricao": "Depois de ver a prateleira que alguém arrumou, a câmera da loja mostra Heitor nela, de costas, repondo. É a batida a mais de 'A prateleira arrumada' (noite 9): o primeiro aviso do Substituto.",
+    "semanaMin": 2,
+    "horario": ["00:50", "04:00"],
+    "chance": 1,
+    "fixoNoite": 9,
+    "condicoes": { "naoAntes": ["tutorial"], "depende": ["prateleira-arrumada"] },
+    "local": "loja",
+    "sanidade": -3,
+    "alucinacao": false,
+    "consequencias": [],
+    "repetivel": false,
+    "depende": ["prateleira-arrumada"],
+    "roteiro": "events/substituto-preludio.js"
+  }
+]

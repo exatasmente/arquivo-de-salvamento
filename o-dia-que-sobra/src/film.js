@@ -6,7 +6,7 @@
 //   shot({ from, to, actions, prev, duration, t0 })                  (a stretch of a cutscene)
 //   frame(tLocal) -> data URL (JPEG) of the whole picture at width x height
 //   report() -> { frames, offscreen, ... }
-//   __film.sounds(from, to) -> { natural, events: [{ u, name, opts }] }   (the sound events of a stretch)
+//   __film.sounds(from, to, actions) -> { natural, events: [{ u, name, opts }] }   (the sound events of a stretch; a sound tagged with an action only plays with it)
 //
 // A view is a named stretch of a cutscene ("chegada.placa"). A shot from `from` to `to` plays from the
 // start of `from` to the end of `to` (consecutive views of one cutscene), stretched or squeezed to
@@ -19,6 +19,10 @@
 import { createRender } from './render.js';
 import { createStage, CUTSCENES } from './cutscenes/player.js';
 import { drawOverlay, OVERLAY_SCALE } from './cutscenes/common.js';
+import { holdModels, loadModels, modelsReady } from './models/swap.js';
+import { holdClientes, loadClientes, clientesReady } from './models/clientes/index.js';
+import { holdCleanCars, loadCleanCars } from './models/liminar/carro-limpo.js';
+import { loadLiminarData, within } from './cutscenes/liminar-kit.js';
 
 /** Actions: optional variations of a view. They switch on at the start of the shot or at "name@0.6". */
 export const ACTIONS = {
@@ -26,6 +30,8 @@ export const ACTIONS = {
   escurecer: 'A versão "Reduzir clarões": cada clarão vira um escurecimento curto e as lâmpadas só diminuem, nunca apagam',
   chiado: 'Chiado de transmissão perdida por cima do trecho',
   penumbra: 'A imagem escurece como se a luz do posto fraquejasse (cena mais escura, sem clarão)',
+  'luz-apagada': 'Nas vistas `liminar.*`: o disjuntor da loja desligado (a loja às escuras; o corredor com os tubos apagados). Sem esta ação a luz é a de sempre',
+  sirene: 'Em `liminar.corredor-ponto`: a volta em que os dois relógios se encontram (cartão e relógio de parede na mesma hora, o cartaz do Sol some, a porta de trás destrancada) e a sirene toca; o som vem junto em `sounds(from, to, actions)`',
 };
 
 export function listViews() {
@@ -66,7 +72,7 @@ const BEDS = new Set(['rodovia', 'insetos', 'vento', 'fluorescente', 'geladeira'
  * scene duration / natural. A bed that started before a and still sounds at a comes with u = 0, opts.offset = a - t,
  * and the duration left, cut at b. The names are those of src/audio/; 'babble' carries { seed, text }.
  */
-export function sounds(from, to = from) {
+export function sounds(from, to = from, actions = []) {
   const views = listViews(), va = views[from], vb = views[to];
   if (!va) throw new Error(`unknown view: ${from}`);
   if (!vb) throw new Error(`unknown view: ${to}`);
@@ -76,6 +82,7 @@ export function sounds(from, to = from) {
   const sfx = CUTSCENES[va.cutscene].sfx ?? [];
   const r = (x) => +x.toFixed(4), events = [];
   for (const e of sfx) {
+    if (e.action && !actions.includes(e.action)) continue;      // (a sound that goes with an action only plays with it)
     const opts = { ...(e.opts ?? {}) };
     if (e.t >= a && e.t < b) {
       if (BEDS.has(e.name) && opts.dur !== undefined) opts.dur = r(Math.min(opts.dur, b - e.t));
@@ -109,6 +116,7 @@ export function build({ width = 1920, height = 1080, seed = 1, blocks = null, ca
   function paint(cn, t, flags = {}, t0 = 0) {
     const flashMode = flags.clarao ? 'flash' : flags.escurecer ? 'dark' : 'none';
     stage.ctx.reduceFlash = Boolean(flags.escurecer);
+    stage.ctx.flags = flags;
     const st = stage.frame(cn, t, { ambient: t + t0, flashMode });
     if (flags.chiado) st.noise = Math.max(st.noise, 0.45);
     if (flags.penumbra) st.dim = Math.max(st.dim, 0.5);
@@ -169,11 +177,31 @@ export function installFilm() {
   let film = null;
   window.setup = async (p = {}) => {
     await loadCast();
+    // the models of the new picture (the store, the apron), in before the stage is built, so every frame has them (a file that does
+    // not come in 20 s leaves the posto with its procedural props for the whole film: the frames stay a function of time either way)
+    if ((p.look ?? q.get('look')) !== '1998') {
+      await Promise.race([loadModels(), new Promise((res) => setTimeout(res, 20000))]);
+      if (!modelsReady()) holdModels();
+      // the customers' models likewise: in before the first frame, or held out for the whole film (models/clientes)
+      await Promise.race([loadClientes(), new Promise((res) => setTimeout(res, 20000))]);
+      if (!clientesReady()) holdClientes();
+      // Valdir's car as it was new (ending 5 by the S6 way, the promotion of 1998): its three styles likewise; what is not in by now
+      // never comes (models/liminar/carro-limpo.js)
+      await Promise.race([loadCleanCars(), new Promise((res) => setTimeout(res, 20000))]);
+      holdCleanCars();
+    }
     film = build({ width: p.width ?? 1920, height: p.height ?? 1080, seed: p.seed ?? (Number(q.get('seed')) || 1), blocks: p.blocks ?? null, look: p.look ?? q.get('look'), tier: p.tier ?? q.get('tier') });
+    // the reels of the liminal pieces (liminar-*.js) read the expansion's data files and wait for their own models (an instance's `ready`), within 20 s
+    // (`?nolim` leaves the reels unbuilt: the picture of the other views, for the proof that the reels change none of them: tools/liminar-film-same.mjs)
+    if (!q.has('nolim')) {
+      await loadLiminarData();
+      for (const [cn, def] of Object.entries(CUTSCENES)) if (def.filmOnly && cn.startsWith('liminar-')) await within(film.stage.inst(cn).ready);
+    }
     document.getElementById('app')?.remove();
     const gl = film.render.renderer.getContext(), ext = gl.getExtension('WEBGL_debug_renderer_info');
     window.__film.current = film;
-    return { gpu: ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : 'unknown', views: Object.keys(film.views), actions: Object.keys(film.actions), anchors: Object.keys(film.anchors), durations: Object.fromEntries(Object.entries(film.views).map(([k, v]) => [k, v.duration])) };
+    // `liminar: 'd'` (the house of liminal space D): its views (`liminar.casa-*`) are cutscenes of the game like any other; the name only says which space the video is about
+    return { liminar: p.liminar ?? null, gpu: ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : 'unknown', views: Object.keys(film.views), actions: Object.keys(film.actions), anchors: Object.keys(film.anchors), durations: Object.fromEntries(Object.entries(film.views).map(([k, v]) => [k, v.duration])) };
   };
   window.shot = (s) => film.shot(s);
   window.frame = (t) => film.frame(t);

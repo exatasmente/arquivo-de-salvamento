@@ -13,6 +13,7 @@
 //   tankCap: Object3D on the rear quarter; its child `flap` carries the sticker (pictogram + the colour of
 //   the nozzle for that fuel). Park the car so that the cap side faces the pump.
 import { D, FUEL_KEYS, fuelUV, createBuilder, mulberry32, canvasTexture, tex } from '../scenes/paint.js';
+import { dressVehicle } from './veiculos/wear.js';
 
 const COLORS = ['#8a8e8a', '#c4b894', '#8a4a40', '#6c7a58', '#58708c', '#d4d0c0', '#9a7a56', '#4a4c54'];
 const STYLES = ['sedan', 'hatch', 'perua'];
@@ -106,7 +107,9 @@ export function buildCar(r, { seed = 1, fuel, capSide, style, color, abandoned =
   sticker.position.set(sx * 0.0215, 0, 0.1); sticker.rotation.y = sx * Math.PI / 2; flapPivot.add(sticker);
   c.box([0.01, 0.17, 0.17], dark, [sx * (W / 2), capY, capZ]);   // the fuel door stands 5 mm proud of the body's side (it shared its plane)
   tankCap.userData.flap = flapPivot; tankCap.userData.fuel = fuelKey;
-  const openCap = (k) => { flapPivot.rotation.y = -sx * 1.9 * Math.max(0, Math.min(1, k)); };
+  // (the 1998 mode swings the flap as it always did, into the body; the new picture's model swings it out, over the side)
+  let rig = null, capK = 0;
+  const openCap = (k) => { capK = Math.max(0, Math.min(1, k)); flapPivot.rotation.y = (rig?.on ? sx : -sx) * 1.9 * capK; };
   // lights
   const hl = [], tl = [];
   const mk = (x, z, y, w, h, colr, list) => {
@@ -143,19 +146,26 @@ export function buildCar(r, { seed = 1, fuel, capSide, style, color, abandoned =
   // driver: an adult silhouette in dark clothes behind the glass
   const driver = new T.Group(); // the head tops out at 0.48 + 0.62 + 0.14 = 1.24 m: inside the painted window (about 0.97 to 1.25 m) and under every roof (1.35 m and up)
   const seat = { x: truck ? 0.5 : 0.4, y: truck ? 1.1 : 0.48, z: truck ? L / 2 - 1.0 : P.cz + 0.2 };
-  driver.position.set(seat.x, seat.y, seat.z); driver.visible = false; c.dyn.add(driver);
+  driver.position.set(seat.x, seat.y, seat.z); driver.visible = false; driver.name = 'motorista'; c.dyn.add(driver);
   const cloth = D('#3c3a40', 'rubber'), skin = D('#a88468', 'plastic');
   c.mesh(new T.BoxGeometry(0.42, 0.5, 0.2), cloth, [0, 0.25, 0], [0, 0, 0], driver);
   const head = c.mesh(new T.SphereGeometry(0.12, 6, 4), skin, [0, 0.62, 0], [0, 0, 0], driver); head.scale.set(1, 1.15, 1);
   c.mesh(new T.BoxGeometry(0.4, 0.06, 0.34), cloth, [0, 0.35, 0.28], [0.1, 0, 0], driver);
   const setDriver = (v) => { driver.visible = tinted ? false : Boolean(v); }; // behind tinted glass nobody shows
-  b.flush(c.dyn);
+  const merged = b.flush(c.dyn);
   const root = c.dyn; root.name = 'carro';
   // everything that is not a wheel rides on the chassis, which the suspension tilts and lowers
   const chassis = new T.Group(); chassis.name = 'chassis';
   for (const ch of [...root.children]) if (ch !== wheelRoot) chassis.add(ch);
   chassis.add(tankCap); root.add(chassis);
   setLights(false);
+  // the new picture: the style's model on these same groups (models/veiculos/wear.js); the 1998 mode keeps all of the above
+  rig = dressVehicle(r, {
+    model: st, root, body: chassis, wheels: wheels.map((w, i) => ({ group: w.spin, right: w.steer.position.x < 0, inner: truck && i >= 4 })),
+    door: { piv: doorPiv, z: doorZ }, flap: flapPivot, cap: tankCap, capRight: sx < 0,
+    legacy: [...merged, ...wheels.flatMap((w) => w.spin.children), ...doorPiv.children, fl],
+    paint: col, tint, dark: tinted, abandoned, seed, onSwap: () => openCap(capK),
+  });
   const mv = { t: null, x: 0, z: 0, yaw: 0, v: 0, a: 0, spin: 0, steer: 0, pitch: 0, pv: 0, roll: 0, rv: 0 };
   const norm = (a) => { while (a > Math.PI) a -= Math.PI * 2; while (a < -Math.PI) a += Math.PI * 2; return a; };
   const rollTo = (t) => {

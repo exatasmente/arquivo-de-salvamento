@@ -21,31 +21,59 @@ export const ENDINGS = {
   5: { titulo: 'A FOLGA DE VALDIR', linha: 'A placa apagou. O carro do fundo acendeu os faróis e foi embora, sem ninguém dentro.' },
 };
 const TERMINAL = new Set([1, 2, 5]);   // the run is over; 3 and 4 go back to the last saved night
+// The liminal expansion's ways to the same endings (same id, same screen, one line of their own: data/liminar/espacos-d.pt-BR.json, `finais`):
+// 3 by the false rest (the second night abandoned: the kitchen clock runs backwards) and 4 by the Substitute (`sub` 4: 'Na noite seguinte, o posto abriu como sempre', ending 4b).
+// The way is `via`: 'descanso' | '4b'. The ending 4b is final like 1, 2 and 5: the last saved night opens with `sub` at 4 and would end it again.
+const FINAIS_PADRAO = {
+  descanso: 'O relógio da cozinha andou para trás. Heitor acorda no posto, às 00:00.',
+  '4b': 'A noite que o outro fez. Alguém com a sua cara abriu o posto, e ninguém sentiu a sua falta.',
+  moeda: 'Na gaveta, uma moeda a mais, que não é troco.',
+  semCumprimento: 'O gerente não o cumprimenta.',
+  quadro: 'Ao fundo do balcão, um quadro a mais na parede.',
+  colete: 'O colete tem a hora errada no cartão.',
+};
 
 export function createCampaign(bus, { progression, sanity, entity, ui, save, secrets, rules, data, hooks }) {
   const C = rules.campanha, st = progression.st;
-  let endingNow = 0, collT = 0, atDayOff = false, shownFor = 0, extraOn = false;
+  let endingNow = 0, endingVia = null, collT = 0, atDayOff = false, shownFor = 0, extraOn = false, pending4b = 0;
+  const FIN = () => ({ ...FINAIS_PADRAO, ...(data?.liminar?.['espacos-d']?.finais || {}) });
 
   // ------------------------------------------------------------------ the endings
-  function ending(id) {
+  function ending(id, via = null) {
     if (endingNow || !ENDINGS[id]) return false;
-    endingNow = id; collT = 0; shownFor = 0;
-    bus.emit('ending', { id, week: st.week, day: st.day });
+    endingNow = id; endingVia = via === 'descanso' && id === 3 ? 'descanso' : via === '4b' && id === 4 ? '4b' : null; collT = 0; shownFor = 0; pending4b = 0;
+    bus.emit('ending', { id, week: st.week, day: st.day, via: endingVia });
     return true;
+  }
+  /** The Substitute's counter reached 4 when the night opened (systems/liminar/substitute.js): the ending 4b is asked once the night is playing. */
+  bus.on('liminar:fim-4b', () => { if (!endingNow) pending4b = 1.2; });
+  /** The extra lines of the screen of an ending, from what the run did (design 8.2): none for a run that never met the expansion. */
+  function extraLines(id, via) {
+    const L = st.lim || {}, F = FIN(), out = [];
+    if (via === 'descanso') out.push(F.descanso);
+    if (via === '4b') out.push(F['4b']);
+    if (id === 1) {
+      if ((L.vistos?.a || 0) > 0) out.push(F.moeda);
+      if ((L.abandonos || 0) > 0) out.push(F.semCumprimento);
+      if ((L.prom || []).some((p) => p.parada >= 6)) out.push(F.quadro);
+    }
+    if (id === 2 && (L.sub || 0) >= 2) out.push(F.colete);
+    return out;
   }
   bus.on('ending:done', (e) => { if (e && e.id === endingNow && shownFor !== endingNow) { shownFor = endingNow; showEnd(endingNow); } });
 
   function showEnd(id) {
-    const card = save.card, first = card.addEnding(id), E = ENDINGS[id];
+    const card = save.card, first = card.addEnding(id), E = ENDINGS[id], via = endingVia;
     const total = card.endings.length;
-    if (TERMINAL.has(id)) { save.wipe(); }
+    const final = TERMINAL.has(id) || via === '4b';
+    if (final) { save.wipe(); }
     hooks.onEndScreen?.(id);
-    const lines = [E.linha, '', `Finais encontrados: ${total} de 5.`,
+    const lines = [E.linha, ...extraLines(id, via), '', `Finais encontrados: ${total} de 5.`,
       `Semana ${st.week} · noite ${st.day} · carteira ${money(st.wallet * 100)} · metas perdidas ${st.misses}.`,
       `Semente do jogo: ${hooks.seed()}.`];
     if (first) lines.splice(1, 0, 'Um final novo.');
     const items = [{ label: () => 'NOVO JOGO', act: () => { endingNow = 0; hooks.newGame(); } }];
-    if (!TERMINAL.has(id) && save.hasRun()) items.push({ label: () => 'CONTINUAR DA ÚLTIMA NOITE SALVA', act: () => { endingNow = 0; hooks.continueRun(); } });
+    if (!final && save.hasRun()) items.push({ label: () => 'CONTINUAR DA ÚLTIMA NOITE SALVA', act: () => { endingNow = 0; hooks.continueRun(); } });
     items.push({ label: () => 'CARTÃO DE MEMÓRIA', act: () => ui.cardScreen(save.card, () => showEnd2(id, lines, items)) });
     items.push({ label: () => 'VOLTAR AO TÍTULO', act: () => { endingNow = 0; hooks.showTitle(); } });
     ui.endingScreen({ title: E.titulo, subtitle: `FIM ${id}`, lines, items });
@@ -125,17 +153,20 @@ export function createCampaign(bus, { progression, sanity, entity, ui, save, sec
     ending, onClosed, startDayOff, startExtra, endExtra, showEnd, ENDINGS,
     get extraOpen() { return extraOn; },
     get endingId() { return endingNow; },
+    /** How the ending came when it has a way of its own: 'descanso' (3) or '4b' (4); null for the usual ones. */
+    get endingVia() { return endingVia; },
     get dayOffOpen() { return atDayOff; },
     /** One game step while a night is played (the attack, if it comes, takes the ending 4 before the wait of the collapse is over). */
     update(dt) {
       if (endingNow) return;
       if (collT > 0) { collT -= dt; if (collT <= 0) { collT = 0; ending(3); } }
+      if (pending4b > 0 && hooks.playing()) { pending4b -= dt; if (pending4b <= 0) { pending4b = 0; ending(4, '4b'); } }
     },
     attacked() { ending(4); },
     caught() { entity.catchNow(); },
     secretReady: () => secrets.ready(),
-    resetNight() { endingNow = 0; collT = 0; },
-    reset() { endingNow = 0; collT = 0; atDayOff = false; extraOn = false; },
+    resetNight() { endingNow = 0; endingVia = null; collT = 0; pending4b = 0; },
+    reset() { endingNow = 0; endingVia = null; collT = 0; pending4b = 0; atDayOff = false; extraOn = false; },
     /** The title's "continue": the run said where it stopped. */
     resume(run) {
       if (run.fase === 'folga' && run.snap?.type !== 'folga' && progression.hasFlag('r4:aceitou') && !progression.hasFlag('r4:feito') && progression.weekOf(run.day - 1) === 1) { st.day = run.day - 1; startExtra(); return true; }

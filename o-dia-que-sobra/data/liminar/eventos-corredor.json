@@ -1,0 +1,24 @@
+[
+  {
+    "id": "corredor-armar",
+    "nome": "O corredor do ponto",
+    "descricao": "A porta do estoque, a do adesivo, abre para um corredor de funcionários que não existe. Só arma a porta; o corredor é systems/liminar/space-b.js.",
+    "semanaMin": 3,
+    "horario": ["01:00", "04:30"],
+    "chance": 1,
+    "intervaloMin": 30,
+    "maxPorNoite": 1,
+    "condicoes": {
+      "sanidadeMax": 69.9,
+      "flag": "adesivo:porta-estoque",
+      "naoAntes": ["tutorial"]
+    },
+    "local": "estoque",
+    "sanidade": 0,
+    "alucinacao": false,
+    "consequencias": [],
+    "repetivel": true,
+    "depende": ["adesivo-estoque"],
+    "roteiro": "events/corredor-armar.js"
+  }
+]

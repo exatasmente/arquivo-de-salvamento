@@ -1,0 +1,59 @@
+{
+  "_formato": "Textos e números da Voz do interfone (parte 3; código em src/systems/liminar/voice.js e src/systems/events/voz-chamada.js). O jogo o carrega em data.liminar['voz']. Texto de jogador em pt-BR; nenhuma resposta de segredo. As chaves {dia}, {hora}, {n}, {posto}, {feito}, {tarefa} são trocadas na hora da chamada. 'detalhe' é a frase que a chamada falsa erra (e a verdadeira diz certa); 'falsa' e 'verdadeira' dizem o pedido, para onde ele manda e a linha de quem chega lá. Um campo 'audio' (caminho de um arquivo de fala gravada) pode entrar em cada pedido no futuro; hoje não há nenhum: a voz é o balbucio da caixa de diálogo.",
+  "versao": 1,
+  "tocarSeg": 30,
+  "obedecerSeg": 90,
+  "aparelhoEstreia": { "11": "interfone", "14": "telefone", "16": "interfone", "22": "telefone" },
+  "detalheEstreia": { "11": "dia", "16": "hora", "22": "bomba" },
+  "quem": { "gerente": "Seu Amaro", "irma": "Irmã", "heitor": "Sua própria voz" },
+  "semente": { "gerente": 77, "irma": 31, "heitor": 4041 },
+  "abre": { "gerente": "Heitor, é o Amaro.", "irma": "Heitor? Sou eu.", "heitor": "Sou eu." },
+  "detalhe": {
+    "dia":   { "gerente": "Hoje é {dia}, né?", "irma": "Hoje é {dia}, lembra?", "heitor": "Hoje é {dia}." },
+    "hora":  { "gerente": "Aqui no relógio já é {hora}.", "irma": "Já é {hora}, saí agora do plantão.", "heitor": "Já é {hora}." },
+    "bomba": { "gerente": "A bomba {n} está pingando de novo.", "irma": "Daqui eu vejo a luz da bomba {n} acesa.", "heitor": "Fecha a bomba {n} primeiro." },
+    "posto": { "gerente": "Aí no {posto} está calmo?", "irma": "Estou aqui na frente do {posto}.", "heitor": "Estou aqui no {posto}." },
+    "feito": { "gerente": "Vi que você já {feito}.", "irma": "Você já {feito}, né?", "heitor": "Você já {feito}." }
+  },
+  "falsa": {
+    "gerente": { "pedido": "Vê o estoque, deixei a caixa de pilhas lá.", "destino": ["estoque"], "chegada": "(Caixa de pilhas nenhuma. O estoque está como eu deixei.)" },
+    "irma": { "pedido": "Estou aí fora, na vaga do fundo. Desce.", "destino": ["estacionamento"], "chegada": "(A vaga do fundo está vazia. Não tem carro nenhum.)" },
+    "heitor": {
+      "pedido": "Depois vem aqui nos fundos. {lugar} Rápido.",
+      "lugares": {
+        "d": { "fala": "Na porta do banheiro.", "destino": ["banheiroM"] },
+        "b": { "fala": "Na porta do estoque.", "destino": ["estoque"] },
+        "a": { "fala": "Na porta do depósito.", "destino": ["deposito", "servico"] }
+      },
+      "chegada": "(Ninguém aqui. Só a porta.)"
+    }
+  },
+  "verdadeira": {
+    "apagao": { "pedido": "A cobertura vai apagar daqui a pouco. É a energia. Fica na loja.", "destino": ["loja", "escritorio"], "chegada": "(Ele avisou. Eu estava na loja quando apagou.)" },
+    "caca": { "pedido": "Ela vem daqui a pouco. Fica no claro, na loja.", "destino": ["loja", "escritorio"], "chegada": "(Fiquei no claro, como a voz mandou.)" },
+    "cliente": { "pedido": "Lá pelas {hora} vem um cliente que eu não conheço. Presta atenção nele." },
+    "tarefa": { "pedido": "Ainda falta {tarefa} na prancheta. Dá um jeito antes das seis." },
+    "caixa": { "pedido": "A prancheta está em dia. Só falta fechar o caixa antes das seis." },
+    "emdia": { "pedido": "A prancheta está em dia e o caixa já está fechado. Agora é só esperar o dia." }
+  },
+  "dias": { "SEG": "segunda", "TER": "terça", "QUA": "quarta", "QUI": "quinta", "SEX": "sexta", "SÁB": "sábado" },
+  "diasOrdem": ["segunda", "terça", "quarta", "quinta", "sexta", "sábado", "domingo"],
+  "horas": ["meia-noite", "uma", "duas", "três", "quatro", "cinco", "seis", "sete", "oito"],
+  "bombasErradas": ["cinco", "seis"],
+  "postosErrados": ["Posto Boa Noite", "Posto Boa Tarde"],
+  "feito": { "fechou": "fechou o caixa", "abriu": "abriu o caixa" },
+  "menu": {
+    "titulo": { "interfone": "INTERFONE", "telefone": "TELEFONE" },
+    "ir": "IR AGORA", "conferir": "CONFERIR", "desligar": "DESLIGAR",
+    "voltou": "A linha ainda está aberta."
+  },
+  "rotulos": { "atender": "Atender o interfone", "voltarInterfone": "Voltar ao interfone", "voltarTelefone": "Voltar ao telefone" },
+  "falas": {
+    "toca": "(O interfone da bomba está tocando.)",
+    "conferirInterfone": "(Deixo a linha aberta. Dá tempo de conferir.)",
+    "conferirTelefone": "(Deixo o fone na mesa. Dá tempo de conferir.)",
+    "ir": "(Vou até lá.)",
+    "caiu": "(A linha caiu.)"
+  },
+  "dica": "Confira o dia e a hora antes de ir."
+}

@@ -20,11 +20,15 @@ export function createTasks(bus, { world, render, interaction, inventory, progre
   const shelves = new Map();  // id -> { id, row, produto, done, units, acc }
   let tids = [], chores = null, customers = null;
   let plan = [], lastSpawn = -99, rr = mulberry32(1);
+  // what the liminal expansion plugs in (systems/liminar): `canCharge()` false stops the till action (a cutout stands at the counter, parte 2), and the stamps
+  // of the clipboard: every done task keeps the minute it was done (`at`), and one that somebody else did (the Substitute) keeps an hour that cannot be (`crooked`)
+  const hooks = { canCharge: () => true };
+  const hhmm = (m) => { const d = ((Math.floor(m) % 1440) + 1440) % 1440; return `${String(Math.floor(d / 60)).padStart(2, '0')}:${String(d % 60).padStart(2, '0')}`; };
   const productOf = (tipo) => Object.keys(items.produtos).find((k) => items.produtos[k].tipo === tipo);
 
   let prepMode = false;       // what is added while it is on belongs to the preparation before the shift (23:00 to 00:00)
   const add = (id, text, kind = 'tarefa') => { if (list.some((t) => t.id === id)) return id; list.push({ id, text, done: false, failed: false, kind, prep: prepMode }); bus.emit('tasks:change'); return id; };
-  const done = (id) => { const t = list.find((x) => x.id === id); if (t && !t.done) { t.done = true; t.failed = false; bus.emit('tasks:change'); } };
+  const done = (id) => { const t = list.find((x) => x.id === id); if (t && !t.done) { t.done = true; t.failed = false; if (t.at === undefined) t.at = time.minutes; bus.emit('tasks:change'); } };
   const fail = (id) => { const t = list.find((x) => x.id === id); if (t && !t.done) { t.failed = true; bus.emit('tasks:change'); } };
   const setText = (id, text) => { const t = list.find((x) => x.id === id); if (t) { t.text = text; bus.emit('tasks:change'); } };
   /** Takes a task off the list and counts it as not done (a customer who was lost at closing time). */
@@ -255,7 +259,7 @@ export function createTasks(bus, { world, render, interaction, inventory, progre
   interaction.register({
     id: 'caixa-registradora', reach: 2.6, priority: 2,
     aim: () => ({ box: caixaBox() }),
-    enabled: () => (!cash.opened && till.enabled) || (cash.opened && !cash.closed && (time.minutes >= endMin || Boolean(closing?.on))),
+    enabled: () => (hooks.canCharge() || time.minutes >= endMin || Boolean(closing?.on)) && ((!cash.opened && till.enabled) || (cash.opened && !cash.closed && (time.minutes >= endMin || Boolean(closing?.on)))),
     label: () => {
       if (!cash.opened) return inventory.carry ? { text: 'Suas mãos estão ocupadas' } : { text: 'Abrir o caixa e contar o fundo (segure)', hold: true };
       return closing && !closing.tillReady() ? { text: 'Fechar o caixa (ainda falta fechar o posto)' } : { text: 'Fechar o caixa: contar a gaveta' };
@@ -353,7 +357,14 @@ export function createTasks(bus, { world, render, interaction, inventory, progre
   return {
     describeStock, restoreStock,
     list, add, done, fail, setText, pending, addFixed, addBathroom,
-    drop,
+    drop, hooks,
+    /** A task that somebody else did (the Substitute): done by itself, with the hour `stamp` (minutes of the shift's clock) on the clipboard, no points to the player. */
+    markCrooked(id, stamp) { const t = list.find((x) => x.id === id); if (!t) return false; t.done = true; t.failed = false; t.crooked = { stamp: Math.round(stamp) }; t.at = Math.round(stamp); bus.emit('tasks:change'); return true; },
+    /** The player redid it: the check goes away and the task is a task again. */
+    clearCrooked(id) { const t = list.find((x) => x.id === id); if (!t || !t.crooked) return false; delete t.crooked; delete t.at; t.done = false; t.paid = false; bus.emit('tasks:change'); return true; },
+    isCrooked: (id) => Boolean(list.find((x) => x.id === id)?.crooked),
+    /** The hour on the check of a done task ("02:14"), or null (not done, or no hour kept). The closing's steps are stamped the first frame they are seen done. */
+    doneStamp(id) { const t = typeof id === 'object' ? id : list.find((x) => x.id === id); return t && t.done && Number.isFinite(t.at) ? hhmm(t.at) : null; },
     attach(c, cu) { chores = c; customers = cu; },
     attachClosing(c) { closing = c; },
     bathroomDirty: () => { const t = list.find((x) => x.id === 'banheiro'); return Boolean(t && !t.done); },
@@ -374,6 +385,10 @@ export function createTasks(bus, { world, render, interaction, inventory, progre
     update(dt) {
       void dt;
       updateCart();
+      for (const t of list) {      // (what is done outside `done()`, like the closing's steps, is stamped here; one that went back to undone loses its hour)
+        if (t.done && t.at === undefined) t.at = time.minutes;
+        else if (!t.done && t.at !== undefined) delete t.at;
+      }
       // the box named in the job may have gone to another shelf: name another one of the same product
       for (const sh of shelves.values()) {
         if (sh.done || !sh.boxN) continue;

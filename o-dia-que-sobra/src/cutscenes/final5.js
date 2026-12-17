@@ -3,9 +3,13 @@
 // backs out and drives away along the highway with nobody in it. Then the calendar of the office, close: a page of
 // the month of the old promotion, and one day circled by hand. First person, 45 s. Two thoughts.
 // The page names the month and the year and marks the day by hand; it never writes the date as an answer.
+// The way of the secret S6 (`variant.farol`, from the old coin used at the 1998 till): the car of the last row already has its headlights on when the picture
+// cuts to the car park, 1.8 s before the usual (the one detail that tells the two roads apart). In the new picture it is also the car as it
+// was new (models/liminar/carro-limpo.js: no moss, no dust, the paint whole, the lenses lit with the lamps); the 1998 mode only lights the lamps.
 import { ramp, smooth, lerp, dialogue, BABBLE_SEEDS } from './common.js';
 import { toCam } from './stagecraft.js';
 import { aimTrack, aimAt, fadeInOut, makeCalendarPage, drivePath, EYE, PI } from './finais-kit.js';
+import { wearClean } from '../models/liminar/carro-limpo.js';
 
 const D = 45;
 const views = {
@@ -31,6 +35,7 @@ const CAR_ID = 'carro-valdir', CAR_T0 = 21.4;
 const route = drivePath([[-14.4, 18.5], [-12.65, 13.5], [-12.65, -8], [-12.6, -27], [-12.6, -31.1], [-34, -31.4], [-140, -31.4]],
   { reverse: { from: [-18.9, 18.5], yaw: -PI / 2 }, hold: 0.7, vmax: 5.2, vhigh: 13, highFrom: 52, corner: 4.2 });
 const LOT = [-8.6, EYE, 8.0];
+const LOT_NEAR = [-14.0, EYE, 15.6];             // while the car still stands: close enough to read its lamps (the one detail of the S6 way), then back to the lot
 // the calendar
 const CAL_EYE0 = [7.95, 1.62, 13.5], CAL_EYE1 = [8.3, 1.56, 12.78], CAL_LOOK = [8.3, 1.55, 12.1], CAL_LOOK1 = [8.3, 1.33, 12.1];
 
@@ -42,7 +47,9 @@ const cam = aimTrack([
   { t: 13, eye: PQ, yaw: aimAt(PQ, panelLook).yaw, pitch: aimAt(PQ, panelLook).pitch },
   { t: 13.001, eye: SV, yaw: sa.yaw, pitch: sa.pitch + 0.03 },
   { t: 19.9, eye: SV, yaw: sa.yaw + 0.01, pitch: sa.pitch + 0.0 },
-  { t: 20, eye: LOT, yaw: 0, pitch: 0 },       // the lot: the yaw is taken from the car (see pose)
+  { t: 20, eye: LOT_NEAR, yaw: 0, pitch: 0 },  // the lot: the yaw is taken from the car (see pose)
+  { t: 21.4, eye: LOT_NEAR, yaw: 0, pitch: 0 },
+  { t: 23.4, eye: LOT, yaw: 0, pitch: 0 },
   { t: 35, eye: LOT, yaw: 0, pitch: 0 },
   { t: 35.001, eye: CAL_EYE0, yaw: aimAt(CAL_EYE0, CAL_LOOK).yaw, pitch: aimAt(CAL_EYE0, CAL_LOOK).pitch },
   { t: 42, eye: CAL_EYE1, yaw: aimAt(CAL_EYE1, CAL_LOOK1).yaw, pitch: aimAt(CAL_EYE1, CAL_LOOK1).pitch },
@@ -72,11 +79,13 @@ export default {
   ],
   build(ctx) {
     const { r } = ctx, T = r.THREE;
+    const farol = Boolean(ctx.variant?.farol);        // the S6 way (the old coin paid at the 1998 till): Valdir's car has its headlights on from the first frame of the lot
     const hands = ctx.hands(), W = ctx.world();
     const g = new T.Group();
     const car = W.posto.cars[CAR_ID];
     const home = { pos: car.root.position.clone(), ry: car.root.rotation.y };
-    const restore = () => { car.root.position.copy(home.pos); car.root.rotation.y = home.ry; car.setLights(false); };
+    let clean = null;                                 // the S6 way, in the new picture: the clean car, on while the cutscene shows
+    const restore = () => { car.root.position.copy(home.pos); car.root.rotation.y = home.ry; car.setLights(false); clean?.setLights(false); };
     // the page of the calendar, laid over the one on the wall
     const calProp = W.posto.props.calendario;
     const bb = new T.Box3().setFromObject(calProp.dyn);
@@ -89,7 +98,11 @@ export default {
     const lever = W.posto.breakers.switches.placa.pivot, lp = new T.Vector3();
     return {
       group: g, hands: true, arms: hands.arms,
-      show(v) { g.visible = v; if (!v) restore(); },
+      show(v) {
+        g.visible = v; if (!v) restore();
+        if (v && farol && !clean) { clean = wearClean(r, car, { faded: true }); clean.set(true); clean.load(); }
+        if (!v && clean) { clean.dispose(); clean = null; }
+      },
       anchors: { placa: () => SIGN, quadro: () => [19.18, 1.18, 12.3], carro: () => [-18.9, 1.0, 18.5], calendario: () => [cx, cy, bb.max.z] },
       pose(t, ambient) {
         const { rig } = hands;
@@ -100,7 +113,7 @@ export default {
         if (lot) {
           const p = route.pose(t - CAR_T0);
           if (t >= CAR_T0) { car.root.position.set(p.x, 0, p.z); car.root.rotation.y = p.yaw; carPos = [p.x, 0, p.z]; car.update(t); } else restore();
-          car.setLights(t >= 21.8);
+          car.setLights(t >= (farol ? 19.95 : 21.8)); clean?.setLights(t >= 19.95); clean?.update();
           // the head follows the car, a little behind it
           const pl = route.pose(t - CAR_T0 - 0.35), tgt = t >= CAR_T0 ? [pl.x, 0.9, pl.z] : [-18.9, 1.0, 18.5];
           const a = aimAt(c.eye, tgt), k = smooth(ramp(t, 20, 21.2));

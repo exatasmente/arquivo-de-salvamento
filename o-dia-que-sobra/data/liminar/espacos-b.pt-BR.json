@@ -1,0 +1,29 @@
+{
+  "_formato": "O corredor do ponto (espaço B, systems/liminar/space-b.js). 'textos': o que o jogador lê (rótulos e avisos de uma linha; {h} é a hora). 'cartoes': o rack ao lado da máquina de ponto, um cartão por toque, em ordem. Os números da regra (janela, deltas, 25 s) ficam em calendario.pt-BR.json, 'corredor'. Nenhuma resposta de segredo aqui.",
+  "versao": 1,
+  "textos": {
+    "abrir": "Abrir a porta",
+    "fechar": "Fechar a porta",
+    "emperrada": "Porta emperrada",
+    "maosOcupadas": "Porta (mãos ocupadas)",
+    "larguePrimeiro": "Largue o que carrega primeiro.",
+    "bateu": "A porta bateu.",
+    "sair": "Sair pela porta",
+    "trancada": "Porta trancada",
+    "porta": "Abrir a porta",
+    "lerCartao": "Ler um cartão",
+    "verCartao": "Ver o cartão de ponto",
+    "cartaoMarca": "O cartão marca {h}.",
+    "verRelogio": "Ver o relógio",
+    "relogioMarca": "O relógio marca {h} horas.",
+    "dica": "O cartão avança uma hora a cada volta. O relógio da parede anda para trás. Quando os dois marcarem a mesma hora, a porta atrás de você abre."
+  },
+  "cartoes": [
+    { "nome": "V.", "texto": "Entrada 22:00, saída 06:00. Todas as linhas do mês, sem um dia de folga." },
+    { "nome": "J.", "texto": "Entrada 06:00, saída 14:00. Carimbo torto, tinta fraca." },
+    { "nome": "V.", "texto": "Entrada 22:00, saída 06:00. No verso, a lápis: \"falta pouco pra meta\"." },
+    { "nome": "M.", "texto": "Entrada 14:00, saída 22:00. Riscado: \"transferida\"." },
+    { "nome": "V.", "texto": "Entrada 21:40. Saída: em branco." },
+    { "nome": "H.", "texto": "O rack tem o seu nome, mas o seu cartão está na máquina." }
+  ]
+}

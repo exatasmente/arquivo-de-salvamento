@@ -1,12 +1,13 @@
 // Preview of the casa: free camera (WASD + mouse, click to lock the pointer, G toggles collisions).
 // ?v=<view> starts at a preset, ?cam=x,y,z,yawDeg,pitchDeg, ?manual stops the loop (tests call __c.render(t)), ?t=seconds,
 // ?recados=n  ?adesivo=1  ?toca=1  ?open=0..1 (both doors)  ?bright  ?darkness=0..1  ?seed=n
+// ?look=1998 (the 1998 mode; the new picture is the default) ?tier=alto|medio|leve
 import { createRender } from '../src/render.js';
 import { buildCasa } from '../src/scenes/casa.js';
 
 const q = new URLSearchParams(location.search);
 const canvas = document.getElementById('c'), hud = document.getElementById('hud');
-const r = createRender(canvas);
+const r = createRender(canvas, { mode: q.get('look') === '1998' ? '1998' : 'novo', tier: q.get('tier') ?? 'auto' });
 const T = r.THREE;
 const casa = buildCasa(r, { seed: Number(q.get('seed') ?? 1), darkness: Number(q.get('darkness') ?? 1) });
 r.scene.add(casa.group);
